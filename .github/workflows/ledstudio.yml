@@ -37,3 +37,5 @@ jobs:
           body: Android debug APK build.
           files: ledstudio/build/outputs/apk/debug/ledstudio-debug.apk
           make_latest: true
+
+# Rebuild after USB UI and controller-memory diagnostics update.
