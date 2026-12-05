@@ -8,7 +8,7 @@ on:
       - '.github/workflows/ledstudio.yml'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,9 +23,17 @@ jobs:
           gradle-version: '8.9'
       - name: Build LED Studio debug APK
         run: gradle :ledstudio:assembleDebug
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LED-Studio-Mobile-debug-apk
           path: ledstudio/build/outputs/apk/debug/ledstudio-debug.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: LED-Studio-Mobile-latest
+          name: LED Studio Mobile
+          body: Android debug APK build.
+          files: ledstudio/build/outputs/apk/debug/ledstudio-debug.apk
+          make_latest: true
