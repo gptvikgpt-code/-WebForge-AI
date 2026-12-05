@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
         var height by remember { mutableStateOf("16") }
         var mode by remember { mutableStateOf("Бегущая строка") }
         var usbStatus by remember { mutableStateOf(scanUsb()) }
-        var actionStatus by remember { mutableStateOf("Подключи BX-5U0 кабелем и нажми «Проверить USB».") }
+        var actionStatus by remember { mutableStateOf("Безопасная диагностика USB Gadget. Системные настройки не меняются.") }
+        var gadgetStatus by remember { mutableStateOf(scanGadgetSupport()) }
 
         Column(
             Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(18.dp),
@@ -99,24 +100,18 @@ class MainActivity : ComponentActivity() {
                     label = { Text("Высота px") }, modifier = Modifier.weight(1f))
             }
 
-            Button(
-                onClick = {
-                    usbStatus = scanUsb()
-                    actionStatus = sendAttempt(usbStatus, message, mode, speed.toInt(), width, height)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("ОТПРАВИТЬ НА ТАБЛО")
-            }
-
-            OutlinedButton(
-                onClick = {
-                    usbStatus = scanUsb()
-                    actionStatus = "BX-5U0 не предоставляет внутреннюю память как USB-диск. Его USB-разъём принимает внешний USB-накопитель и импортирует программу; прочитать список программ из памяти контроллера через этот порт нельзя."
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("ПРОЧИТАТЬ ПАМЯТЬ ТАБЛО")
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("ПРОВЕРКА ЭМУЛЯЦИИ ФЛЕШКИ", color = Red)
+                    Text(gadgetStatus, color = Color.White, fontSize = 13.sp)
+                    Button(onClick = { gadgetStatus = scanGadgetSupport() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("ПРОВЕРИТЬ USB MASS STORAGE")
+                    }
+                    Text(
+                        "Это только безопасная диагностика. Приложение не включает USB Gadget, не записывает в системные разделы и не отправляет данные на контроллер.",
+                        color = Color(0xFFFFD6A0), fontSize = 12.sp
+                    )
+                }
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -172,18 +167,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sendAttempt(
-        usbStatus: String,
-        text: String,
-        mode: String,
-        speed: Int,
-        width: String,
-        height: String
-    ): String {
-        val usb = getSystemService(Context.USB_SERVICE) as UsbManager
-        if (usb.deviceList.isEmpty()) {
-            return "ОТПРАВКА НЕ ВЫПОЛНЕНА. Android не обнаружил BX-5U0 как USB-устройство в режиме Host. Контроллер BX-5U0 ожидает USB-накопитель, а подключённый телефон работает как MTP-устройство. Данные на табло не отправлены. Текст сохранён в поле редактора, ничего не изменено на контроллере."
+    private fun scanGadgetSupport(): String {
+        val paths = listOf(
+            "/config/usb_gadget/g1/functions",
+            "/sys/kernel/config/usb_gadget/g1/functions",
+            "/sys/class/android_usb/android0/functions"
+        )
+        val found = mutableListOf<String>()
+        val inaccessible = mutableListOf<String>()
+        for (path in paths) {
+            try {
+                val file = java.io.File(path)
+                if (file.exists() && file.canRead()) {
+                    val value = if (file.isDirectory) file.list()?.joinToString() ?: "(пусто)" else file.readText().trim()
+                    found.add("$path → $value")
+                } else if (file.exists()) {
+                    inaccessible.add(path)
+                }
+            } catch (_: Exception) {
+                inaccessible.add(path)
+            }
         }
-        return "USB-устройство найдено, но отправка остановлена: в приложении ещё нет подтверждённого протокола Onbon BX-5U0 и генератора родного файла программы. Ничего не отправлено. Найденное устройство: ${usb.deviceList.values.first().deviceName}."
+        val hasMassStorage = found.any { it.contains("mass_storage", ignoreCase = true) }
+        return buildString {
+            append("Проверка системных интерфейсов USB Gadget.\n")
+            if (hasMassStorage) {
+                append("НАЙДЕНА запись mass_storage в доступном системном интерфейсе.\n")
+                append(found.joinToString("\n"))
+                append("\nЭто ещё не означает, что APK имеет право включить режим накопителя.")
+            } else if (found.isNotEmpty()) {
+                append("В доступных системных интерфейсах mass_storage не найден.\n")
+                append(found.joinToString("\n"))
+                append("\nШтатная эмуляция флешки этим приложением не подтверждена.")
+            } else {
+                append("Системные интерфейсы USB Gadget недоступны для чтения обычному приложению.\n")
+                append("Это ограничение доступа Android; результат НЕ доказывает, что функция отсутствует в ядре.")
+            }
+            if (inaccessible.isNotEmpty()) append("\nЗакрытые для чтения пути: " + inaccessible.joinToString())
+        }
     }
 }
