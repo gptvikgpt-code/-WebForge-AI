@@ -1,13 +1,11 @@
 package com.ledstudio.mobile
 
-import android.hardware.usb.UsbManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -22,7 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.OutputStreamWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Bg = Color(0xFF101216)
 private val Panel = Color(0xFF1C2027)
@@ -45,27 +45,8 @@ class MainActivity : ComponentActivity() {
         var width by remember { mutableStateOf("128") }
         var height by remember { mutableStateOf("16") }
         var mode by remember { mutableStateOf("Бегущая строка") }
-        var status by remember { mutableStateOf("Готово к созданию макета.") }
-        var usbStatus by remember { mutableStateOf(readUsbStatus()) }
-
-        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            if (uri != null) {
-                try {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        OutputStreamWriter(out, Charsets.UTF_8).use {
-                            it.write(
-                                "LED Studio Mobile project\n" +
-                                "CONTROLLER=BX-5U0\nMODE=$mode\nTEXT=$message\n" +
-                                "SPEED=${speed.toInt()}\nWIDTH=$width\nHEIGHT=$height\n"
-                            )
-                        }
-                    }
-                    status = "Макет сохранён. Это файл проекта, не подтверждённый формат Onbon."
-                } catch (e: Exception) {
-                    status = "Ошибка сохранения: ${e.message}"
-                }
-            }
-        }
+        var usbStatus by remember { mutableStateOf(scanUsb()) }
+        var actionStatus by remember { mutableStateOf("Подключи BX-5U0 кабелем и нажми «Проверить USB».") }
 
         Column(
             Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(18.dp),
@@ -118,52 +99,91 @@ class MainActivity : ComponentActivity() {
                     label = { Text("Высота px") }, modifier = Modifier.weight(1f))
             }
 
-            Button(onClick = { save.launch("ledstudio-project.txt") }, modifier = Modifier.fillMaxWidth()) {
-                Text("Сохранить проект")
+            Button(
+                onClick = {
+                    usbStatus = scanUsb()
+                    actionStatus = sendAttempt(usbStatus, message, mode, speed.toInt(), width, height)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("ОТПРАВИТЬ НА ТАБЛО")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    usbStatus = scanUsb()
+                    actionStatus = "BX-5U0 не предоставляет внутреннюю память как USB-диск. Его USB-разъём принимает внешний USB-накопитель и импортирует программу; прочитать список программ из памяти контроллера через этот порт нельзя."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("ПРОЧИТАТЬ ПАМЯТЬ ТАБЛО")
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("USB-ДИАГНОСТИКА", color = Red)
                     Text(usbStatus, color = Color.White, fontSize = 13.sp)
-                    OutlinedButton(onClick = { usbStatus = readUsbStatus() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Проверить USB ещё раз")
-                    }
-                    Text(
-                        "Важно: BX-5U0 штатно использует USB-порт для USB-накопителя. Этот экран проверяет доступные Android USB-интерфейсы, но не означает, что контроллер уже принимает данные.",
-                        color = Color(0xFFFFD6A0), fontSize = 12.sp
-                    )
+                    OutlinedButton(
+                        onClick = { usbStatus = scanUsb(); actionStatus = "Проверка завершена. Смотри список USB-устройств выше." },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ПРОВЕРИТЬ USB") }
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("РЕЗУЛЬТАТ ДЕЙСТВИЯ", color = Red)
+                    Text(actionStatus, color = Color.White, fontSize = 13.sp)
                 }
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("О СОВМЕСТИМОСТИ", color = Red)
+                    Text("ВАЖНО О BX-5U0", color = Red)
                     Text(
-                        "Родной формат Onbon и передача программы на BX-5U0 пока не реализованы. TXT-файл нельзя загрузить на табло как готовую программу. Для следующего этапа нужен Android SDK Onbon и проверка его способа связи с BX-5U0.",
-                        color = Color.White, fontSize = 13.sp
+                        "USB-порт BX-5U0 работает как вход для USB-флешки. Телефон в режиме MTP не становится флешкой, а Android не предоставляет обычным приложениям режим USB Mass Storage для эмуляции накопителя. Поэтому эта версия диагностирует соединение, но пока не передаёт программу и не читает внутреннюю память контроллера.",
+                        color = Color(0xFFFFD6A0), fontSize = 12.sp
                     )
                 }
             }
-            Text(status, color = Color.LightGray, fontSize = 12.sp)
         }
     }
 
-    private fun readUsbStatus(): String {
+    private fun scanUsb(): String {
+        val checked = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val pm = packageManager
         val hostSupported = pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
         val usb = getSystemService(Context.USB_SERVICE) as UsbManager
-        val devices = usb.deviceList.values
+        val devices = usb.deviceList.values.toList()
         val accessories = usb.accessoryList ?: emptyArray()
         return buildString {
-            append(if (hostSupported) "Телефон поддерживает USB Host (OTG). " else "Телефон не сообщает поддержку USB Host. ")
-            append("USB-устройств, видимых приложению в режиме Host: ${devices.size}. ")
-            append("USB Accessory: ${accessories.size}. ")
+            append("Проверено: $checked\n")
+            append(if (hostSupported) "USB Host/OTG на телефоне поддерживается.\n" else "USB Host/OTG не заявлен устройством.\n")
+            append("USB-устройств, найденных телефоном как Host: ${devices.size}.\n")
+            devices.forEachIndexed { index, device ->
+                append("${index + 1}) ${device.deviceName}: VID=${device.vendorId}, PID=${device.productId}, интерфейсов=${device.interfaceCount}\n")
+            }
+            append("USB Accessory: ${accessories.size}.\n")
             if (devices.isEmpty() && accessories.isEmpty()) {
-                append("При подключении телефон, вероятно, работает как USB-устройство для внешнего Host. Прямой обмен с BX-5U0 этим способом пока не подтверждён.")
+                append("Телефон не видит подключённый контроллер как USB-устройство. При данной схеме BX-5U0, вероятно, выступает USB Host и ожидает накопитель.")
             } else {
-                append("Обнаружены USB-интерфейсы. Это ещё не подтверждает совместимость протокола Onbon.")
+                append("Устройство обнаружено, но протокол Onbon для него ещё не установлен.")
             }
         }
+    }
+
+    private fun sendAttempt(
+        usbStatus: String,
+        text: String,
+        mode: String,
+        speed: Int,
+        width: String,
+        height: String
+    ): String {
+        val usb = getSystemService(Context.USB_SERVICE) as UsbManager
+        if (usb.deviceList.isEmpty()) {
+            return "ОТПРАВКА НЕ ВЫПОЛНЕНА. Android не обнаружил BX-5U0 как USB-устройство в режиме Host. Контроллер BX-5U0 ожидает USB-накопитель, а подключённый телефон работает как MTP-устройство. Данные на табло не отправлены. Текст сохранён в поле редактора, ничего не изменено на контроллере."
+        }
+        return "USB-устройство найдено, но отправка остановлена: в приложении ещё нет подтверждённого протокола Onbon BX-5U0 и генератора родного файла программы. Ничего не отправлено. Найденное устройство: ${usb.deviceList.values.first().deviceName}."
     }
 }
