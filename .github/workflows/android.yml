@@ -26,12 +26,20 @@ jobs:
       - name: Build Daichi DRC25 remote APK
         run: gradle :daichiremote:assembleDebug
       - name: Prepare direct APKs
-        run: cp app/build/outputs/apk/debug/app-debug.apk WebForge-AI.apk
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk WebForge-AI.apk
+          cp daichiremote/build/outputs/apk/debug/daichiremote-debug.apk Daichi-DRC25-Remote.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: WebForge-AI-debug-apk
           path: WebForge-AI.apk
+          if-no-files-found: error
+      - name: Upload Daichi APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Daichi-DRC25-Remote-debug-apk
+          path: Daichi-DRC25-Remote.apk
           if-no-files-found: error
       - name: Publish direct APK release
         env:
