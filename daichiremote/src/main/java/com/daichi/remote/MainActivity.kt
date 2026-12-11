@@ -6,6 +6,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -82,63 +91,73 @@ private object Tcl112 {
 
 @Composable
 private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
-    var state by remember { mutableStateOf(AcState()) }
-    var status by remember { mutableStateOf(if (hasIr) "ИК-передатчик обнаружен" else "ИК-передатчик не обнаружен") }
-    fun transmit(next: AcState) {
-        state = next
-        if (hasIr) { status = send(next) }
-        else status = "На телефоне не обнаружен ИК-передатчик"
+    var s by remember { mutableStateOf(AcState()) }
+    var status by remember { mutableStateOf(if (hasIr) "ИК-ПЕРЕДАТЧИК ГОТОВ" else "ИК-ПЕРЕДАТЧИК НЕ ОБНАРУЖЕН") }
+    fun act(n: AcState) { s=n; status=if(hasIr) send(n) else "ИК-передатчик не найден" }
+    val ink=Color(0xFF353535)
+    Column(Modifier.fillMaxSize().background(Color(0xFFE8E8E6)).verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max=390.dp).fillMaxWidth().background(Color(0xFFF8F8F5),RoundedCornerShape(34.dp)).border(1.dp,Color(0xFFD2D2CE),RoundedCornerShape(34.dp)).padding(horizontal=28.dp,vertical=24.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().height(142.dp).background(Color(0xFFB9C1B0),RoundedCornerShape(8.dp)).border(5.dp,Color(0xFFE4E4DE),RoundedCornerShape(8.dp)).padding(12.dp),verticalArrangement=Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text(when(s.mode){3->"❄";1->"☀";2->"💧";7->"FAN";else->"AUTO"},color=ink,fontSize=16.sp)
+                    Text(if(s.power)"◉" else "○",color=ink)
+                    Text(if(s.econo)"ECO" else "",color=ink,fontWeight=FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.Center) {
+                    Text(if(s.power)"${s.temp}°" else "--°",color=Color(0xFF252A25),fontSize=54.sp,fontWeight=FontWeight.Light)
+                    Text("C",color=ink,fontSize=19.sp,modifier=Modifier.padding(bottom=8.dp))
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text("FAN ${listOf("AUTO","1","2","3","4","5")[s.fan.coerceIn(0,5)]}",color=ink,fontSize=10.sp)
+                    Text(if(s.swingV!=0||s.swingH)"↕ SWING" else "",color=ink,fontSize=10.sp)
+                    Text(if(s.turbo)"TURBO" else "",color=ink,fontSize=10.sp)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth().height(38.dp),verticalAlignment=Alignment.CenterVertically) {
+                RemoteButton("−",Modifier.weight(1f),ink){act(s.copy(temp=(s.temp-1).coerceAtLeast(16)))}
+                Text("ECO",Modifier.weight(1.2f).clickable{act(s.copy(econo=!s.econo))},textAlign=TextAlign.Center,color=Color(0xFF32835A),fontSize=13.sp,fontWeight=FontWeight.Bold)
+                RemoteButton("+",Modifier.weight(1f),ink){act(s.copy(temp=(s.temp+1).coerceAtMost(31)))}
+            }
+            Spacer(Modifier.height(14.dp))
+            val keys=listOf("⏻" to "POWER","MODE" to "MODE","FAN" to "FAN","TIMER" to "TIMER","↕" to "SWING V","↔" to "SWING H","☾" to "SLEEP","TURBO" to "TURBO","DISPLAY" to "DISPLAY","HEALTH" to "HEALTH")
+            keys.chunked(2).forEachIndexed { idx,pair ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(34.dp)) {
+                    pair.forEach { (symbol,name) ->
+                        Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                            RemoteButton(symbol,Modifier.size(54.dp),ink) {
+                                when(name) {
+                                    "POWER"->act(s.copy(power=!s.power))
+                                    "MODE"->act(s.copy(mode=when(s.mode){8->3;3->1;1->2;2->7;else->8}))
+                                    "FAN"->act(s.copy(fan=(s.fan+1)%6))
+                                    "TIMER"->status="Таймер DRC25"
+                                    "SWING V"->act(s.copy(swingV=if(s.swingV==0)7 else 0))
+                                    "SWING H"->act(s.copy(swingH=!s.swingH))
+                                    "SLEEP"->status="Sleep DRC25"
+                                    "TURBO"->act(s.copy(turbo=!s.turbo))
+                                    "DISPLAY"->act(s.copy(light=!s.light))
+                                    "HEALTH"->act(s.copy(health=!s.health))
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(name,color=Color(0xFF696969),fontSize=9.sp)
+                        }
+                    }
+                }
+                if(idx!=4) Spacer(Modifier.height(13.dp))
+            }
+            Spacer(Modifier.height(26.dp))
+            Text("°DAICHI",color=Color(0xFF777777),fontSize=18.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(status,color=Color(0xFF555555),fontSize=12.sp,textAlign=TextAlign.Center)
+        Text("Оформление и расположение кнопок по оригинальному DRC25. ИК-профиль экспериментальный.",color=Color(0xFF666666),fontSize=10.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=6.dp))
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("DAICHI EVEREST", style = MaterialTheme.typography.headlineSmall)
-        Text("Пульт DRC25 • экспериментальная версия", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(18.dp))
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (state.power) "ВКЛЮЧЁН" else "ВЫКЛЮЧЕН", style = MaterialTheme.typography.titleMedium)
-                Text("${state.temp}°C", style = MaterialTheme.typography.displayLarge)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { transmit(state.copy(temp = (state.temp-1).coerceAtLeast(16))) }) { Text("−") }
-                    Spacer(Modifier.width(20.dp))
-                    Button(onClick = { transmit(state.copy(temp = (state.temp+1).coerceAtMost(31))) }) { Text("+") }
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { transmit(state.copy(power = !state.power)) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (state.power) "⏻ Выключить" else "⏻ Включить")
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("Режим работы", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Авто" to 8, "Холод" to 3, "Тепло" to 1, "Осуш." to 2, "Вент." to 7).forEach { (label, value) ->
-                Button(onClick = { transmit(state.copy(mode=value)) }, modifier=Modifier.weight(1f), contentPadding=PaddingValues(2.dp)) { Text(label) }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text("Скорость вентилятора")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Авто" to 0,"Низкая" to 2,"Средняя" to 3,"Высокая" to 5).forEach { (label,value) ->
-                OutlinedButton(onClick={transmit(state.copy(fan=value))}, modifier=Modifier.weight(1f), contentPadding=PaddingValues(2.dp)) { Text(label) }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        listOf(
-            Triple("Турбо", state.turbo) { v: Boolean -> state.copy(turbo=v) },
-            Triple("Эко", state.econo) { v: Boolean -> state.copy(econo=v) },
-            Triple("Ионизация", state.health) { v: Boolean -> state.copy(health=v) },
-            Triple("Подсветка", state.light) { v: Boolean -> state.copy(light=v) },
-            Triple("Вертикальные жалюзи", state.swingV != 0) { v: Boolean -> state.copy(swingV=if(v) 7 else 0) },
-            Triple("Горизонтальные жалюзи", state.swingH) { v: Boolean -> state.copy(swingH=v) }
-        ).forEach { (label, checked, update) ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f))
-                Switch(checked=checked, onCheckedChange={transmit(update(it))})
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(status, style=MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(10.dp))
-        Text("Важно: протокол TCL112AC выбран как экспериментальный профиль. Совместимость именно с DRC25/DA35EVQ1 пока не подтверждена. Если кондиционер не реагирует, это не неисправность телефона — потребуется уточнить ИК-протокол.", style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun RemoteButton(label:String,modifier:Modifier,ink:Color,onClick:()->Unit) {
+    Surface(modifier=modifier.clickable{onClick()},shape=RoundedCornerShape(50),color=Color(0xFFF9F9F6),shadowElevation=2.dp,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFFBDBDB8))) {
+        Box(contentAlignment=Alignment.Center) { Text(label,color=ink,fontSize=if(label.length>5)9.sp else 13.sp,fontWeight=FontWeight.Medium,textAlign=TextAlign.Center) }
     }
 }
