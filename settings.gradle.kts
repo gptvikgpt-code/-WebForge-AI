@@ -15,4 +15,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "WebForgeAI"
-include(":app", ":ledstudio")
+include(":app", ":ledstudio", ":daichiremote")
