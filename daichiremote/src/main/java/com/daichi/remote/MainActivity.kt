@@ -18,11 +18,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ir = getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
+        val hasIr = runCatching { ir?.hasIrEmitter() == true }.getOrDefault(false)
         setContent {
             MaterialTheme {
                 RemoteScreen(
-                    hasIr = ir?.hasIrEmitter() == true,
-                    send = { state -> if (ir?.hasIrEmitter() == true) ir.transmit(38000, Tcl112.encode(state)) }
+                    hasIr = hasIr,
+                    send = { state ->
+                        runCatching {
+                            if (ir == null || !ir.hasIrEmitter()) {
+                                "ИК-передатчик недоступен"
+                            } else {
+                                ir.transmit(38000, Tcl112.encode(state))
+                                "ИК-команда отправлена (экспериментальный профиль)"
+                            }
+                        }.getOrElse { error ->
+                            "Ошибка ИК: ${error.message ?: error.javaClass.simpleName}"
+                        }
+                    }
                 )
             }
         }
@@ -69,12 +81,12 @@ private object Tcl112 {
 }
 
 @Composable
-private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> Unit) {
+private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
     var state by remember { mutableStateOf(AcState()) }
     var status by remember { mutableStateOf(if (hasIr) "ИК-передатчик обнаружен" else "ИК-передатчик не обнаружен") }
     fun transmit(next: AcState) {
         state = next
-        if (hasIr) { send(next); status = "Команда отправлена • TCL112AC 38 кГц (эксперимент)" }
+        if (hasIr) { status = send(next) }
         else status = "На телефоне не обнаружен ИК-передатчик"
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
