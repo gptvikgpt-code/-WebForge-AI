@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -93,7 +94,18 @@ private object Tcl112 {
 private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
     var s by remember { mutableStateOf(AcState()) }
     var status by remember { mutableStateOf(if (hasIr) "ИК-ПЕРЕДАТЧИК ГОТОВ" else "ИК-ПЕРЕДАТЧИК НЕ ОБНАРУЖЕН") }
+    var scanning by remember { mutableStateOf(false) }
+    var scanTemp by remember { mutableIntStateOf(26) }
     fun act(n: AcState) { s=n; status=if(hasIr) send(n) else "ИК-передатчик не найден" }
+    LaunchedEffect(scanning, scanTemp) {
+        while (scanning) {
+            val test = s.copy(power=true, mode=1, temp=scanTemp, fan=0, econo=false, turbo=false)
+            s = test
+            status = if (hasIr) send(test) + " · тест ${scanTemp} °C" else "ИК-передатчик не найден"
+            delay(8000)
+            scanTemp = if (scanTemp >= 30) 26 else scanTemp + 1
+        }
+    }
     val ink=Color(0xFF353535)
     Column(Modifier.fillMaxSize().background(Color(0xFFE8E8E6)).verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment=Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max=390.dp).fillMaxWidth().background(Color(0xFFF8F8F5),RoundedCornerShape(34.dp)).border(1.dp,Color(0xFFD2D2CE),RoundedCornerShape(34.dp)).padding(horizontal=28.dp,vertical=24.dp), horizontalAlignment=Alignment.CenterHorizontally) {
@@ -157,6 +169,32 @@ private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
             shape = RoundedCornerShape(16.dp)
         ) {
             Text("ВКЛЮЧИТЬ ОБОГРЕВ · 30 °C", color=Color.White, fontWeight=FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                if (scanning) {
+                    scanning = false
+                    status = "Сканирование остановлено"
+                } else {
+                    scanTemp = 26
+                    scanning = true
+                    status = "Поиск обогрева запущен"
+                }
+            },
+            modifier = Modifier.fillMaxWidth().widthIn(max=390.dp).height(50.dp),
+            colors = ButtonDefaults.buttonColors(containerColor=if (scanning) Color(0xFFB63D32) else Color(0xFF3D7657)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text(if (scanning) "ОСТАНОВИТЬ СКАНИРОВАНИЕ" else "НАЧАТЬ ПОИСК ОБОГРЕВА", color=Color.White, fontWeight=FontWeight.Bold)
+        }
+        if (scanning) {
+            Spacer(Modifier.height(8.dp))
+            Text("Повтор команды HEAT при 26–30 °C каждые 8 секунд. Когда почувствуешь тёплый воздух, нажми кнопку ниже.", color=Color(0xFF555555), fontSize=11.sp, textAlign=TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { scanning = false; status = "Обогрев подтверждён пользователем" }, modifier=Modifier.fillMaxWidth().widthIn(max=390.dp)) {
+                Text("ОБОГРЕВ ЗАРАБОТАЛ — ОСТАНОВИТЬ")
+            }
         }
         Spacer(Modifier.height(10.dp))
         Text(status,color=Color(0xFF555555),fontSize=12.sp,textAlign=TextAlign.Center)
