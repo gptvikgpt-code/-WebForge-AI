@@ -108,8 +108,8 @@ private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
                     Text("C",color=ink,fontSize=19.sp,modifier=Modifier.padding(bottom=8.dp))
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("FAN ${listOf("AUTO","1","2","3","4","5")[s.fan.coerceIn(0,5)]}",color=ink,fontSize=10.sp)
-                    Text(if(s.swingV!=0||s.swingH)"↕ SWING" else "",color=ink,fontSize=10.sp)
+                    Text("ВЕНТ. ${listOf("АВТО","1","2","3","4","5")[s.fan.coerceIn(0,5)]}",color=ink,fontSize=10.sp)
+                    Text(if(s.swingV!=0||s.swingH)"↕ КАЧАНИЕ" else "",color=ink,fontSize=10.sp)
                     Text(if(s.turbo)"TURBO" else "",color=ink,fontSize=10.sp)
                 }
             }
@@ -120,23 +120,23 @@ private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
                 RemoteButton("+",Modifier.weight(1f),ink){act(s.copy(temp=(s.temp+1).coerceAtMost(31)))}
             }
             Spacer(Modifier.height(14.dp))
-            val keys=listOf("⏻" to "POWER","MODE" to "MODE","FAN" to "FAN","TIMER" to "TIMER","↕" to "SWING V","↔" to "SWING H","☾" to "SLEEP","TURBO" to "TURBO","DISPLAY" to "DISPLAY","HEALTH" to "HEALTH")
+            val keys=listOf("⏻" to "ПИТАНИЕ","РЕЖИМ" to "РЕЖИМ","ВЕНТ." to "ВЕНТИЛЯТОР","ТАЙМЕР" to "ТАЙМЕР","↕" to "КАЧАНИЕ ВЕРТ.","↔" to "КАЧАНИЕ ГОРИЗ.","☾" to "СОН","ТУРБО" to "ТУРБО","ЭКРАН" to "ДИСПЛЕЙ","ЗДОРОВЬЕ" to "ЗДОРОВЬЕ")
             keys.chunked(2).forEachIndexed { idx,pair ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(34.dp)) {
                     pair.forEach { (symbol,name) ->
                         Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
                             RemoteButton(symbol,Modifier.size(54.dp),ink) {
                                 when(name) {
-                                    "POWER"->act(s.copy(power=!s.power))
-                                    "MODE"->act(s.copy(mode=when(s.mode){8->3;3->1;1->2;2->7;else->8}))
-                                    "FAN"->act(s.copy(fan=(s.fan+1)%6))
-                                    "TIMER"->status="Таймер DRC25"
-                                    "SWING V"->act(s.copy(swingV=if(s.swingV==0)7 else 0))
-                                    "SWING H"->act(s.copy(swingH=!s.swingH))
-                                    "SLEEP"->status="Sleep DRC25"
-                                    "TURBO"->act(s.copy(turbo=!s.turbo))
-                                    "DISPLAY"->act(s.copy(light=!s.light))
-                                    "HEALTH"->act(s.copy(health=!s.health))
+                                    "ПИТАНИЕ"->act(s.copy(power=!s.power))
+                                    "РЕЖИМ"->act(s.copy(mode=when(s.mode){8->3;3->1;1->2;2->7;else->8}))
+                                    "ВЕНТИЛЯТОР"->act(s.copy(fan=(s.fan+1)%6))
+                                    "ТАЙМЕР"->status="Таймер (DRC25)"
+                                    "КАЧАНИЕ ВЕРТ."->act(s.copy(swingV=if(s.swingV==0)7 else 0))
+                                    "КАЧАНИЕ ГОРИЗ."->act(s.copy(swingH=!s.swingH))
+                                    "СОН"->status="Режим сна (DRC25)"
+                                    "ТУРБО"->act(s.copy(turbo=!s.turbo))
+                                    "ДИСПЛЕЙ"->act(s.copy(light=!s.light))
+                                    "ЗДОРОВЬЕ"->act(s.copy(health=!s.health))
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
