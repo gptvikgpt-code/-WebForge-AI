@@ -52,8 +52,8 @@ class MainActivity : ComponentActivity() {
 
 private data class AcState(
     var power: Boolean = true,
-    var mode: Int = 3, // TCL112: 1 heat, 2 dry, 3 cool, 7 fan, 8 auto
-    var temp: Int = 24,
+    var mode: Int = 1, // TCL112 heat mode
+    var temp: Int = 30,
     var fan: Int = 0,
     var swingV: Int = 7,
     var turbo: Boolean = false,
@@ -150,6 +150,15 @@ private fun RemoteScreen(hasIr: Boolean, send: (AcState) -> String) {
             Text("°DAICHI",color=Color(0xFF777777),fontSize=18.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
         }
         Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = { act(s.copy(power=true, mode=1, temp=30, fan=0, econo=false, turbo=false)) },
+            modifier = Modifier.fillMaxWidth().widthIn(max=390.dp).height(54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor=Color(0xFFE87532)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text("ВКЛЮЧИТЬ ОБОГРЕВ · 30 °C", color=Color.White, fontWeight=FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
         Text(status,color=Color(0xFF555555),fontSize=12.sp,textAlign=TextAlign.Center)
         Text("Оформление и расположение кнопок по оригинальному DRC25. ИК-профиль экспериментальный.",color=Color(0xFF666666),fontSize=10.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=6.dp))
     }
