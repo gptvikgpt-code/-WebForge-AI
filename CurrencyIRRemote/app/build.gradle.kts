@@ -11,8 +11,8 @@ android {
         applicationId = "com.vikgpt.currencyir"
         minSdk = 23
         targetSdk = 28
-        versionCode = 14
-        versionName = "0.1.33"
+        versionCode = 15
+        versionName = "0.1.34"
     }
 
     compileOptions {
