@@ -177,7 +177,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 20, 12)
         }
-        panel.addView(text("Проверка по одному сигналу", 18f, white, true))
+        panel.addView(text("АВТОПОДБОР ИК-КОДОВ", 18f, white, true))
         panel.addView(text("Нажимай «ПОДАТЬ СИГНАЛ». После каждого нажатия табло проверяй визуально и на слух. Если сигнал подходит — нажми «СОХРАНИТЬ». Сигналы телефон сам распознать не может.", 13f, secondary))
         sentCodeLog.clear()
         sentCodeCounter = 0
@@ -199,14 +199,14 @@ class MainActivity : Activity() {
         autoRow.addView(autoStop, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(autoRow)
         panel.addView(text("Автоподбор слушает микрофон. При звуковом сигнале табло остановит перебор и сохранит последний отправленный код.", 12f, secondary))
-        panel.addView(text("ОТПРАВЛЕННЫЕ КОДЫ — ПОСЛЕДНИЕ СВЕРХУ", 13f, secondary, true))
+        panel.addView(text("ЖУРНАЛ АВТОПОДБОРА • ПОСЛЕДНИЕ СВЕРХУ", 13f, secondary, true))
         sentCodesView = text("Пока сигналы не отправлялись.", 12f, white)
         sentCodesView?.gravity = Gravity.START
         sentCodesScroll = ScrollView(this).apply {
             isFillViewport = true
             addView(sentCodesView)
         }
-        panel.addView(sentCodesScroll, LinearLayout.LayoutParams(-1, 150))
+        panel.addView(sentCodesScroll, LinearLayout.LayoutParams(-1, 230))
         val savedTitle = text("СОХРАНЁННЫЕ КОДЫ", 13f, secondary, true)
         panel.addView(savedTitle)
         manualSavedInfo = text(savedCodesText(), 12f, white)
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         scanFrequencyIndex = prefs.getInt("auto_frequency", 0).coerceIn(0, scanFrequencies.lastIndex)
         autoMode = true; scanRunning = true
         autoButton?.isEnabled = false; autoStopButton?.isEnabled = true
-        manualInfo?.text = "АВТОПОДБОР ЗАПУЩЕН\\nПродолжаю с сохранённой позиции. Ожидаю писк табло…"
+        manualInfo?.text = "АВТОПОДБОР ЗАПУЩЕН\nПродолжаю с сохранённой позиции. Ожидаю писк табло…"
         scanNext()
     }
 
@@ -354,7 +354,7 @@ class MainActivity : Activity() {
         markLastSentCodeAsFound()
         prefs.edit().putString("saved_codes", arr.toString()).putString("last_candidate", lastCandidate).apply()
         manualSavedInfo?.text = savedCodesText()
-        manualInfo?.text = "ПИСК ОБНАРУЖЕН!\\nПеребор остановлен.\\nСОХРАНЁН КОД №$num\\n$lastCandidate"
+        manualInfo?.text = "ПИСК ОБНАРУЖЕН!\nПеребор остановлен.\nСОХРАНЁН КОД №$num\n$lastCandidate"
         status.text = "Писк табло: сохранён код №$num"
         autoButton?.isEnabled = true; autoStopButton?.isEnabled = false
     }
@@ -380,7 +380,7 @@ class MainActivity : Activity() {
         sentCodeCounter++
         sentCodeLog.add(0, "№$sentCodeCounter  •  $candidate")
         while (sentCodeLog.size > 80) sentCodeLog.removeAt(sentCodeLog.lastIndex)
-        sentCodesView?.text = sentCodeLog.joinToString("\\n")
+        sentCodesView?.text = sentCodeLog.joinToString("\n")
         sentCodesScroll?.post { sentCodesScroll?.fullScroll(ScrollView.FOCUS_UP) }
         return sentCodeCounter
     }
@@ -429,8 +429,8 @@ class MainActivity : Activity() {
             lastCandidateCommand = scanCommand
             lastCandidateFrequency = frequencyHz
             lastCandidateNumber = appendSentCode(lastCandidate)
-            scanInfo?.text = "Передано: $lastCandidate\\nПрофиль ${scanProtocol + 1}/${protocols.size}"
-            if (autoMode) manualInfo?.text = "АВТОПОДБОР РАБОТАЕТ…\\n$lastCandidate\\nЖду звуковую реакцию табло."
+            scanInfo?.text = "Передано: $lastCandidate\nПрофиль ${scanProtocol + 1}/${protocols.size}"
+            if (autoMode) manualInfo?.text = "АВТОПОДБОР РАБОТАЕТ…\n$lastCandidate\nЖду звуковую реакцию табло."
             status.text = "Поиск: $lastCandidate"
         } catch (e: Exception) {
             stopScan(); stopAudioListener(); autoMode = false
