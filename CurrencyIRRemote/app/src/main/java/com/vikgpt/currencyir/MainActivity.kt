@@ -177,6 +177,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 20, 12)
+            setBackgroundColor(bg)
         }
         panel.addView(text("АВТОПОДБОР ИК-КОДОВ", 18f, white, true))
         panel.addView(text("Нажимай «ПОДАТЬ СИГНАЛ». После каждого нажатия табло проверяй визуально и на слух. Если сигнал подходит — нажми «СОХРАНИТЬ». Сигналы телефон сам распознать не может.", 13f, secondary))
@@ -206,9 +207,12 @@ class MainActivity : Activity() {
         panel.addView(scanCurrentSignalView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10; bottomMargin = 10 })
         panel.addView(text("ЖУРНАЛ ОТПРАВЛЕННЫХ СИГНАЛОВ", 13f, secondary, true))
         sentCodesView = text("Пока сигналы не отправлялись.", 12f, white)
-        sentCodesView?.gravity = Gravity.START
+        sentCodesView?.gravity = Gravity.START or Gravity.TOP
+        sentCodesView?.setPadding(12, 12, 12, 12)
+        sentCodesView?.setBackgroundColor(bodyColor)
         sentCodesScroll = ScrollView(this).apply {
             isFillViewport = true
+            setBackgroundColor(bodyColor)
             addView(sentCodesView)
         }
         panel.addView(sentCodesScroll, LinearLayout.LayoutParams(-1, 230))
@@ -259,6 +263,7 @@ class MainActivity : Activity() {
                 .put("frequency", frequencyHz)
             array.put(item)
             prefs.edit().putString("saved_codes", array.toString()).putString("last_candidate", manualLastCandidate).apply()
+            markLastSentCodeAsFound()
             manualSavedInfo?.text = savedCodesText()
             manualInfo?.text = "СОХРАНЕНО: КОД №${array.length()}\n$manualLastCandidate"
             status.text = "Сохранён код №${array.length()}"
