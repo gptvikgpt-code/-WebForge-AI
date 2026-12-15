@@ -301,48 +301,81 @@ class MainActivity : Activity() {
             val rate = 16000
             val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) return false
-            val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 2048))
+            val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 4096))
             if (recorder.state != AudioRecord.STATE_INITIALIZED) { recorder.release(); return false }
             audioRecord = recorder
             audioListening = true
             recorder.startRecording()
             Thread {
-                // Short 16 ms windows catch brief board beeps that the old 64 ms x 3 detector missed.
-                val buffer = ShortArray(256)
-                var noiseFloor = 450.0
-                var loudWindows = 0
+                // Detect a sustained narrow-band tone, not merely a loud sound.
+                // A beep must be loud enough, spectrally concentrated, and keep
+                // approximately the same dominant frequency for several windows.
+                val buffer = ShortArray(512) // 32 ms at 16 kHz
+                var noiseFloor = 350.0
+                var stableToneWindows = 0
+                var previousToneHz = 0.0
                 var warmupWindows = 0
                 while (audioListening) {
                     val n = try { recorder.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
                     if (n <= 0) continue
-                    var sum = 0.0
+                    var sumSquares = 0.0
                     var peak = 0
                     for (i in 0 until n) {
                         val v = buffer[i].toInt()
                         val av = kotlin.math.abs(v)
                         if (av > peak) peak = av
-                        sum += v.toDouble() * v.toDouble()
+                        sumSquares += v.toDouble() * v.toDouble()
                     }
-                    val rms = kotlin.math.sqrt(sum / n)
+                    val rms = kotlin.math.sqrt(sumSquares / n)
                     warmupWindows++
-                    if (warmupWindows <= 12) {
-                        noiseFloor = noiseFloor * 0.8 + rms * 0.2
+                    if (warmupWindows <= 10) {
+                        noiseFloor = noiseFloor * 0.75 + rms * 0.25
                         continue
                     }
-                    val threshold = maxOf(1500.0, noiseFloor * 2.4)
-                    val isBeepLike = rms >= threshold && peak >= 2600
-                    if (isBeepLike) loudWindows++ else {
-                        loudWindows = maxOf(0, loudWindows - 1)
-                        noiseFloor = noiseFloor * 0.97 + rms * 0.03
+
+                    // Goertzel scan over audible beep frequencies. Speech and impacts
+                    // usually do not hold one narrow dominant tone consistently.
+                    var bestHz = 0.0
+                    var bestPower = 0.0
+                    val frequencies = 500..4000 step 125
+                    for (hz in frequencies) {
+                        val coeff = 2.0 * kotlin.math.cos(2.0 * Math.PI * hz / rate)
+                        var q0: Double
+                        var q1 = 0.0
+                        var q2 = 0.0
+                        for (i in 0 until n) {
+                            q0 = coeff * q1 - q2 + buffer[i].toDouble()
+                            q2 = q1
+                            q1 = q0
+                        }
+                        val power = q1 * q1 + q2 * q2 - coeff * q1 * q2
+                        if (power > bestPower) {
+                            bestPower = power
+                            bestHz = hz.toDouble()
+                        }
                     }
-                    // Two adjacent short windows are enough; detection is posted only once.
-                    if (loudWindows >= 2 && audioListening) {
+                    val concentration = if (sumSquares > 0.0) bestPower / (n * sumSquares) else 0.0
+                    val loudEnough = rms >= maxOf(900.0, noiseFloor * 2.2) && peak >= 1800
+                    val toneLike = concentration >= 0.035
+                    val stableFrequency = previousToneHz > 0.0 && kotlin.math.abs(bestHz - previousToneHz) <= 250.0
+
+                    if (loudEnough && toneLike && (stableFrequency || stableToneWindows == 0)) {
+                        stableToneWindows++
+                        previousToneHz = bestHz
+                    } else {
+                        stableToneWindows = 0
+                        previousToneHz = if (loudEnough && toneLike) bestHz else 0.0
+                        if (!loudEnough) noiseFloor = noiseFloor * 0.97 + rms * 0.03
+                    }
+
+                    // Four consecutive 32 ms tonal windows (~128 ms) reduce false stops.
+                    if (stableToneWindows >= 4 && audioListening) {
                         audioListening = false
                         runOnUiThread { onBoardBeepDetected() }
                         break
                     }
                 }
-            }.apply { name = "BoardBeepDetector"; isDaemon = true; start() }
+            }.apply { name = "BoardToneDetector"; isDaemon = true; start() }
             true
         } catch (_: Exception) { stopAudioListener(); false }
     }
