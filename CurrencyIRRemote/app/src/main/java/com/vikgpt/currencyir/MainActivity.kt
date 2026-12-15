@@ -38,13 +38,6 @@ class MainActivity : Activity() {
     private var scanFoundButton: Button? = null
     private var lastCandidate = ""
     private var audioRecord: AudioRecord? = null
-    @Volatile private var calibrationMode = false
-    @Volatile private var calibrationCaptureRequested = false
-    private val calibrationFrequencySamples = java.util.Collections.synchronizedList(mutableListOf<Double>())
-    private var calibrationStatusView: TextView? = null
-    private var calibrationListenButton: Button? = null
-    private var calibrationCaptureButton: Button? = null
-    private var calibrationStartPending = false
     @Volatile private var audioListening = false
     private var autoStartPending = false
     private var autoButton: Button? = null
@@ -208,9 +201,6 @@ class MainActivity : Activity() {
         autoRow.addView(autoStop, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(autoRow)
         panel.addView(text("Автоподбор слушает микрофон. При звуковом сигнале табло остановит перебор и сохранит последний отправленный код.", 12f, secondary))
-        val calibrate = Button(this).apply { text = "🎧 КАЛИБРОВКА ПИСКА ТАБЛО" }
-        panel.addView(calibrate)
-        calibrate.setOnClickListener { showBeepCalibration() }
         scanCurrentSignalView = text("ОЖИДАНИЕ ПЕРВОГО СИГНАЛА", 16f, Color.rgb(255, 213, 92), true)
         scanCurrentSignalView?.setPadding(12, 14, 12, 14)
         scanCurrentSignalView?.background = rounded(Color.rgb(28, 38, 48), 14f, Color.rgb(255, 193, 7))
@@ -290,43 +280,6 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startAutoScan()
             else manualInfo?.text = "Для автостопа по писку нужен доступ к микрофону."
         }
-        if (requestCode == 742 && calibrationStartPending) {
-            calibrationStartPending = false
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) beginBeepCalibrationListening()
-            else calibrationStatusView?.text = "Для калибровки нужен доступ к микрофону."
-        }
-    }
-
-    private fun showBeepCalibration() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 12, 20, 12); setBackgroundColor(bg) }
-        box.addView(text("ОБУЧЕНИЕ НА ЗВУКЕ ТАБЛО", 17f, white, true))
-        box.addView(text("1. Нажми «СЛУШАТЬ». 2. Перезапусти табло кнопкой RESET или вызови его писк. 3. Пока табло пищит, нажми «ЗАПОМНИТЬ ПИСК». Приложение измерит характерную частоту звука.", 13f, secondary))
-        calibrationStatusView = text("Калибровка ещё не запущена.", 14f, white, true)
-        calibrationStatusView?.setPadding(0, 14, 0, 14)
-        box.addView(calibrationStatusView)
-        calibrationListenButton = Button(this).apply { text = "▶ СЛУШАТЬ" }
-        calibrationCaptureButton = Button(this).apply { text = "● ЗАПОМНИТЬ ПИСК"; isEnabled = false }
-        box.addView(calibrationListenButton); box.addView(calibrationCaptureButton)
-        val existing = getSharedPreferences("ir_scan", MODE_PRIVATE).getFloat("board_tone_hz", 0f)
-        box.addView(text(if (existing > 0f) "Сохранённый образец: ${existing.toInt()} Гц" else "Сохранённого образца пока нет.", 12f, secondary))
-        val dialog = AlertDialog.Builder(this).setTitle("Калибровка звука").setView(box).setNegativeButton("Закрыть", null).create()
-        calibrationListenButton?.setOnClickListener {
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { calibrationStartPending = true; requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 742) }
-            else beginBeepCalibrationListening()
-        }
-        calibrationCaptureButton?.setOnClickListener {
-            calibrationFrequencySamples.clear(); calibrationCaptureRequested = true
-            calibrationCaptureButton?.isEnabled = false
-            calibrationStatusView?.text = "СЛУШАЮ ПИСК… Держи табло рядом с телефоном."
-        }
-        dialog.setOnDismissListener { calibrationMode = false; calibrationCaptureRequested = false; stopAudioListener(); calibrationStatusView = null; calibrationListenButton = null; calibrationCaptureButton = null }
-        dialog.show()
-    }
-
-    private fun beginBeepCalibrationListening() {
-        stopAudioListener(); calibrationMode = true; calibrationCaptureRequested = false; calibrationFrequencySamples.clear()
-        if (startAudioListener()) { calibrationStatusView?.text = "Микрофон слушает. Вызови писк табло и нажми «ЗАПОМНИТЬ ПИСК» во время звука."; calibrationListenButton?.isEnabled = false; calibrationCaptureButton?.isEnabled = true }
-        else { calibrationMode = false; calibrationStatusView?.text = "Не удалось включить микрофон." }
     }
 
     private fun startAutoScan() {
@@ -406,29 +359,7 @@ class MainActivity : Activity() {
                     val toneLike = concentration >= 0.035
                     val stableFrequency = previousToneHz > 0.0 && kotlin.math.abs(bestHz - previousToneHz) <= 250.0
 
-                    if (calibrationMode && calibrationCaptureRequested && loudEnough && toneLike) {
-                        var learnedHz = 0.0
-                        synchronized(calibrationFrequencySamples) {
-                            calibrationFrequencySamples.add(bestHz)
-                            if (calibrationFrequencySamples.size >= 4) {
-                                val sorted = calibrationFrequencySamples.sorted()
-                                learnedHz = sorted[sorted.size / 2]
-                                calibrationCaptureRequested = false
-                            }
-                        }
-                        if (learnedHz > 0.0) {
-                            getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putFloat("board_tone_hz", learnedHz.toFloat()).apply()
-                            runOnUiThread { calibrationStatusView?.text = "✓ ОБРАЗЕЦ СОХРАНЁН: ${learnedHz.toInt()} Гц. Автоподбор будет искать звук около этой частоты."; calibrationCaptureButton?.isEnabled = true }
-                        }
-                    }
-                    if (calibrationMode) {
-                        if (!loudEnough) noiseFloor = noiseFloor * 0.97 + rms * 0.03
-                        continue
-                    }
-                    val calibratedHz = getSharedPreferences("ir_scan", MODE_PRIVATE).getFloat("board_tone_hz", 0f).toDouble()
-                    val matchesLearnedTone = calibratedHz <= 0.0 || kotlin.math.abs(bestHz - calibratedHz) <= 250.0
-
-                    if (loudEnough && toneLike && matchesLearnedTone && (stableFrequency || stableToneWindows == 0)) {
+                    if (loudEnough && toneLike && (stableFrequency || stableToneWindows == 0)) {
                         stableToneWindows++
                         previousToneHz = bestHz
                     } else {
@@ -588,8 +519,6 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopScan()
-        calibrationMode = false
-        calibrationCaptureRequested = false
         stopAudioListener()
         super.onDestroy()
     }
