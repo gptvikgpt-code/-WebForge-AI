@@ -12,6 +12,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var ir: ConsumerIrManager
@@ -138,6 +140,15 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private var manualProtocol = 0
+    private var manualAddress = 0
+    private var manualCommand = 0
+    private var manualFrequencyIndex = 0
+    private var manualSignalNumber = 0
+    private var manualLastCandidate = ""
+    private var manualInfo: TextView? = null
+    private var manualSavedInfo: TextView? = null
+
     private fun showScanner() {
         if (!ir.hasIrEmitter()) {
             status.text = "На телефоне не найден ИК-передатчик"
@@ -145,49 +156,81 @@ class MainActivity : Activity() {
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 8, 22, 12)
+            setPadding(20, 8, 20, 12)
         }
-        panel.addView(text("Тестирование ИК-команд", 17f, white, true))
-        panel.addView(text("Телефон отправляет тестовые сигналы. Следи за табло. При заметной реакции нажми «Нашёл». Телефон не может сам определить ответ табло; найденный сигнал нужно проверить повторно.", 13f, secondary))
-        scanInfo = text("Готово • 13 профилей • адреса 0–31 • команды 0–255 • 3 частоты", 13f, white, true)
-        panel.addView(scanInfo)
-        panel.addView(text("Полный перебор проверяет 13 профилей, адреса 0–31, команды 0–255 и частоты 36/38/40 кГц. Это длительный тест. Следи за табло и нажимай «Нашёл» при любой реакции.", 12f, secondary))
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val start = Button(this).apply { text = "НАЧАТЬ" }
-        val stop = Button(this).apply { text = "СТОП"; isEnabled = false }
-        val found = Button(this).apply { text = "НАШЁЛ"; isEnabled = false }
-        scanStartButton = start; scanStopButton = stop; scanFoundButton = found
-        buttons.addView(start, LinearLayout.LayoutParams(0, -2, 1f))
-        buttons.addView(stop, LinearLayout.LayoutParams(0, -2, 1f))
-        buttons.addView(found, LinearLayout.LayoutParams(0, -2, 1f))
-        panel.addView(buttons)
-        val dialog = AlertDialog.Builder(this).setTitle("Поиск команд").setView(panel)
-            .setNegativeButton("Закрыть", null).create()
-        scanDialog = dialog
-        start.setOnClickListener {
-            if (scanRunning) return@setOnClickListener
-            scanProtocol = 0; scanAddress = 0; scanCommand = 0; scanFrequencyIndex = 0
-            scanRunning = true
-            start.isEnabled = false; stop.isEnabled = true; found.isEnabled = true
-            scanInfo?.text = "Поиск запущен…"
-            scanHandler.post(scanTick)
+        panel.addView(text("Проверка по одному сигналу", 18f, white, true))
+        panel.addView(text("Нажимай «ПОДАТЬ СИГНАЛ». После каждого нажатия табло проверяй визуально и на слух. Если сигнал подходит — нажми «СОХРАНИТЬ». Сигналы телефон сам распознать не может.", 13f, secondary))
+        manualInfo = text("Готов к отправке. Первый сигнал ещё не передан.", 14f, white, true)
+        panel.addView(manualInfo)
+        val send = Button(this).apply { text = "ПОДАТЬ СИГНАЛ" }
+        val save = Button(this).apply { text = "СОХРАНИТЬ КОД"; isEnabled = false }
+        val nextRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nextRow.addView(send, LinearLayout.LayoutParams(0, -2, 1f))
+        nextRow.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(nextRow)
+        val savedTitle = text("СОХРАНЁННЫЕ КОДЫ", 13f, secondary, true)
+        panel.addView(savedTitle)
+        manualSavedInfo = text(savedCodesText(), 12f, white)
+        panel.addView(manualSavedInfo)
+        val dialog = AlertDialog.Builder(this).setTitle("Ручной перебор ИК-сигналов")
+            .setView(panel).setNegativeButton("Закрыть", null).create()
+        send.setOnClickListener {
+            try {
+                frequencyHz = scanFrequencies[manualFrequencyIndex]
+                sendFrame(manualProtocol, manualAddress, manualCommand)
+                manualSignalNumber++
+                manualLastCandidate = "№$manualSignalNumber • ${protocols[manualProtocol]} • адрес $manualAddress • команда $manualCommand • ${frequencyHz / 1000} кГц"
+                manualInfo?.text = "ОТПРАВЛЕН СИГНАЛ\n$manualLastCandidate\n\nЕсли табло подало звук или изменилось — сохрани этот код."
+                save.isEnabled = true
+                status.text = "Отправлен: $manualLastCandidate"
+                advanceManualCandidate()
+            } catch (e: Exception) {
+                manualInfo?.text = "Ошибка передачи: ${e.message}"
+                status.text = "Ошибка ИК-передачи: ${e.message}"
+            }
         }
-        stop.setOnClickListener {
-            stopScan()
-            scanInfo?.text = "Остановлено. Последний сигнал: $lastCandidate"
-            start.isEnabled = true; stop.isEnabled = false
+        save.setOnClickListener {
+            if (manualLastCandidate.isBlank()) return@setOnClickListener
+            val prefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
+            val array = try { JSONArray(prefs.getString("saved_codes", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+            val item = JSONObject().put("number", array.length() + 1).put("candidate", manualLastCandidate)
+                .put("protocol", manualProtocol).put("address", manualAddress).put("command", manualCommand)
+                .put("frequency", frequencyHz)
+            array.put(item)
+            prefs.edit().putString("saved_codes", array.toString()).putString("last_candidate", manualLastCandidate).apply()
+            manualSavedInfo?.text = savedCodesText()
+            manualInfo?.text = "СОХРАНЕНО: КОД №${array.length()}\n$manualLastCandidate"
+            status.text = "Сохранён код №${array.length()}"
         }
-        found.setOnClickListener {
-            stopScan()
-            val candidate = lastCandidate
-            getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("last_candidate", candidate).apply()
-            scanInfo?.text = "Кандидат сохранён: $candidate"
-            scanFoundButton?.isEnabled = false
-            status.text = "Сохранён найденный кандидат: $candidate"
-            start.isEnabled = true; stop.isEnabled = false
-        }
-        dialog.setOnDismissListener { stopScan(); scanDialog = null; scanInfo = null; scanStartButton = null; scanStopButton = null; scanFoundButton = null }
+        dialog.setOnDismissListener { manualInfo = null; manualSavedInfo = null }
         dialog.show()
+    }
+
+    private fun advanceManualCandidate() {
+        manualCommand++
+        if (manualCommand >= 256) {
+            manualCommand = 0
+            manualAddress++
+            if (manualAddress >= 32) {
+                manualAddress = 0
+                manualFrequencyIndex++
+                if (manualFrequencyIndex >= scanFrequencies.size) {
+                    manualFrequencyIndex = 0
+                    manualProtocol++
+                    if (manualProtocol >= protocols.size) manualProtocol = 0
+                }
+            }
+        }
+    }
+
+    private fun savedCodesText(): String {
+        val prefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
+        val array = try { JSONArray(prefs.getString("saved_codes", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        if (array.length() == 0) return "Пока нет сохранённых кодов."
+        return (0 until array.length()).joinToString("\n") { i ->
+            val item = array.optJSONObject(i)
+            "Код №${item?.optInt("number", i + 1)} — ${item?.optString("candidate", "")}"
+        }
     }
 
     private fun stopScan() {
