@@ -228,7 +228,12 @@ class MainActivity : Activity() {
         ir.transmit(frequencyHz, data)
     }
 
-    override fun onDestroy() {\n        stopScan()\n        super.onDestroy()\n    }\n\n    private fun showSignalSettings() {
+    override fun onDestroy() {
+        stopScan()
+        super.onDestroy()
+    }
+
+    private fun showSignalSettings() {
         val layout=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(22,8,22,4) }
         layout.addView(text("Протокол ИК",14f,white,true))
         val p=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,protocols); setSelection(protocolIndex) }
