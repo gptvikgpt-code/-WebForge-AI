@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.consumerir" android:required="false" />
+    <uses-permission android:name="android.permission.TRANSMIT_IR" />
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="Currency IR Remote"
