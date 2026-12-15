@@ -5,7 +5,10 @@ import android.os.Bundle
 import android.hardware.ConsumerIrManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 
 class MainActivity : Activity() {
@@ -13,99 +16,133 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var log: TextView
 
-    // JVC RM-C364 profile: 38 kHz, fixed address 0xC0, command byte from the RM-C360/C364 IR database.
+    // Candidate JVC-style command set. Exact compatibility with this board is not yet verified.
     private val address = 0xC0
     private val keys = mapOf(
         "POWER" to 0xE8, "DISPLAY" to 0x20, "MUTING" to 0x38,
         "RETURN" to 0xA0, "0" to 0x04, "1" to 0x84, "2" to 0x44,
         "3" to 0xC4, "4" to 0x24, "5" to 0xA4, "6" to 0x64,
         "7" to 0xE4, "8" to 0x14, "9" to 0x94, "-/--" to 0xB9,
-        "ВВЕРХ" to 0x3E, "ВНИЗ" to 0xDE, "ВЛЕВО" to 0xDA, "ВПРАВО" to 0x5A,
-        "КАНАЛ +" to 0x98, "КАНАЛ -" to 0x18,
-        "ГРОМКОСТЬ +" to 0x78, "ГРОМКОСТЬ -" to 0xF8,
-        "CHANNEL SCAN" to 0xCE, "OFF TIMER" to 0xC0
+        "UP" to 0x3E, "DOWN" to 0xDE, "LEFT" to 0xDA, "RIGHT" to 0x5A,
+        "CHANNEL+" to 0x98, "CHANNEL-" to 0x18,
+        "VOL+" to 0x78, "VOL-" to 0xF8,
+        "SCAN" to 0xCE, "TIMER" to 0xC0
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ir = getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
         buildUi()
-        status.text = if (ir.hasIrEmitter()) "ИК-передатчик телефона обнаружен · профиль JVC RM-C364 · 38 кГц"
-            else "Android не обнаружил ИК-передатчик"
+        status.text = if (ir.hasIrEmitter()) "ИК-передатчик телефона обнаружен"
+            else "ИК-передатчик телефона не обнаружен"
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 24)
-            setBackgroundColor(Color.rgb(22, 27, 34))
+            setPadding(16, 18, 16, 24)
+            setBackgroundColor(Color.rgb(20, 27, 38))
         }
-        fun text(s: String, size: Float, color: Int = Color.WHITE) =
-            TextView(this).apply { text = s; textSize = size; setTextColor(color); gravity = Gravity.CENTER; setPadding(4, 8, 4, 8) }
-        fun row(vararg labels: String) {
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            labels.forEach { label ->
-                val b = Button(this).apply {
-                    text = label
-                    textSize = 13f
-                    isAllCaps = false
-                    setOnClickListener { sendKey(label) }
+        fun text(s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) =
+            TextView(this).apply {
+                text = s
+                textSize = size
+                setTextColor(color)
+                gravity = Gravity.CENTER
+                setPadding(5, 8, 5, 8)
+                if (bold) setTypeface(null, Typeface.BOLD)
+            }
+        fun section(s: String) {
+            root.addView(text(s, 15f, Color.rgb(167, 190, 218), true))
+        }
+        fun row(vararg buttons: Pair<String, String>) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            buttons.forEach { (caption, code) ->
+                val b = TextView(this).apply {
+                    text = caption
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(4, 8, 4, 8)
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(48, 65, 87))
+                        cornerRadius = 14f
+                        setStroke(1, Color.rgb(82, 105, 134))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { sendKey(code) }
                 }
-                r.addView(b, LinearLayout.LayoutParams(0, 54, 1f).apply { setMargins(3, 3, 3, 3) })
+                r.addView(b, LinearLayout.LayoutParams(0, 54, 1f).apply {
+                    setMargins(4, 4, 4, 4)
+                })
             }
             root.addView(r)
         }
-        root.addView(text("ПУЛЬТ ВАЛЮТНОГО ТАБЛО", 22f))
-        root.addView(text("Профиль JVC RM-C364 · ИК 38 кГц", 14f, Color.LTGRAY))
-        status = text("Проверка ИК…", 13f, Color.rgb(120, 200, 150))
+
+        root.addView(text("ПУЛЬТ ВАЛЮТНОГО ТАБЛО", 21f, Color.WHITE, true))
+        root.addView(text("ИК-пульт · тестовый профиль команд", 13f, Color.LTGRAY))
+        status = text("Проверка ИК-передатчика…", 13f, Color.rgb(116, 215, 164))
         root.addView(status)
-        row("POWER", "DISPLAY", "MUTING")
-        row("OFF TIMER", "CHANNEL SCAN", "RETURN")
-        root.addView(text("Цифры", 15f))
-        row("1", "2", "3")
-        row("4", "5", "6")
-        row("7", "8", "9")
-        row("0", "-/--", "POWER")
-        root.addView(text("Навигация", 15f))
-        row("ВВЕРХ")
-        row("ВЛЕВО", "RETURN", "ВПРАВО")
-        row("ВНИЗ")
-        root.addView(text("Дополнительные кнопки", 15f))
-        row("КАНАЛ -", "КАНАЛ +")
-        row("ГРОМКОСТЬ -", "ГРОМКОСТЬ +")
-        log = text("Нажми кнопку и смотри на табло. Команды отправляются как JVC, адрес C0.", 13f, Color.LTGRAY)
+
+        section("УПРАВЛЕНИЕ")
+        row("⏻\nПИТАНИЕ" to "POWER", "DISPLAY" to "DISPLAY", "MUTE" to "MUTING")
+        row("ТАЙМЕР" to "TIMER", "СКАНИРОВАНИЕ" to "SCAN", "НАЗАД" to "RETURN")
+
+        section("ЦИФРОВАЯ КЛАВИАТУРА")
+        row("1" to "1", "2" to "2", "3" to "3")
+        row("4" to "4", "5" to "5", "6" to "6")
+        row("7" to "7", "8" to "8", "9" to "9")
+        row("−/−−" to "-/--", "0" to "0", "ВВОД" to "RETURN")
+
+        section("НАВИГАЦИЯ")
+        row("▲" to "UP")
+        row("◀" to "LEFT", "OK" to "RETURN", "▶" to "RIGHT")
+        row("▼" to "DOWN")
+
+        section("ДОПОЛНИТЕЛЬНО")
+        row("КАНАЛ −" to "CHANNEL-", "КАНАЛ +" to "CHANNEL+")
+        row("ГРОМКОСТЬ −" to "VOL-", "ГРОМКОСТЬ +" to "VOL+")
+
+        log = text("Нажмите кнопку и проверьте реакцию табло.", 13f, Color.LTGRAY)
         root.addView(log)
-        root.addView(text("Важно: это профиль RM-C364/JVC, найденный в документации к некоторым валютным табло. Совместимость именно с твоей платой пока не подтверждена.", 12f, Color.rgb(255, 190, 100)))
+        root.addView(text("Внимание: команды JVC приведены как проверяемая гипотеза. Точный протокол платы пока не установлен.", 12f, Color.rgb(255, 190, 100)))
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
-    private fun sendKey(label: String) {
+    private fun sendKey(key: String) {
         if (!ir.hasIrEmitter()) {
             log.text = "ИК-передатчик не обнаружен."
             return
         }
-        val cmd = keys[label]
+        val cmd = keys[key]
         if (cmd == null) {
-            log.text = "Для кнопки $label пока нет проверенного кода."
+            log.text = "Команда не настроена: $key"
             return
         }
         try {
             ir.transmit(38000, jvc(address, cmd))
-            log.text = "Отправлена команда $label · JVC C0:%02X".format(cmd)
+            log.text = "ИК-команда отправлена: $key"
+        } catch (e: SecurityException) {
+            log.text = "Нет разрешения TRANSMIT_IR. Установите обновлённую версию приложения."
         } catch (e: Exception) {
-            log.text = "Ошибка передачи: ${e.message}"
+            log.text = "Ошибка ИК-передачи: ${e.message}"
         }
     }
 
     private fun jvc(addr: Int, cmd: Int): IntArray {
         val frame = (addr and 0xFF) or ((cmd and 0xFF) shl 8)
         val out = ArrayList<Int>()
-        out.add(8504); out.add(4154)
+        out.add(8400); out.add(4200)
         for (i in 0 until 16) {
-            out.add(542)
-            out.add(if (((frame ushr i) and 1) == 1) 1560 else 511)
+            out.add(525)
+            out.add(if (((frame ushr i) and 1) == 1) 1575 else 525)
         }
-        out.add(541)
+        out.add(525)
         return out.toIntArray()
     }
 }
