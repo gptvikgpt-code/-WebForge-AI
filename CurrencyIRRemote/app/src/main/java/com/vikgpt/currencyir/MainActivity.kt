@@ -213,13 +213,15 @@ class MainActivity : Activity() {
         scanCurrentSignalView?.background = rounded(Color.rgb(28, 38, 48), 14f, Color.rgb(255, 193, 7))
         panel.addView(scanCurrentSignalView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10; bottomMargin = 10 })
         panel.addView(text("ЖУРНАЛ ОТПРАВЛЕННЫХ СИГНАЛОВ", 13f, secondary, true))
-        sentCodesView = text(if (sentCodeLog.isEmpty()) "Пока сигналы не отправлялись." else sentCodeLog.joinToString("\n"), 12f, white)
+        sentCodesView = text(if (sentCodeLog.isEmpty()) "Пока сигналы не отправлялись." else renderSentCodeJournal(), 12f, Color.WHITE)
         sentCodesView?.gravity = Gravity.START or Gravity.TOP
-        sentCodesView?.setPadding(12, 12, 12, 12)
-        sentCodesView?.setBackgroundColor(bodyColor)
+        sentCodesView?.setTextColor(Color.WHITE)
+        sentCodesView?.setPadding(14, 14, 14, 14)
+        sentCodesView?.setBackgroundColor(Color.rgb(13, 19, 27))
         sentCodesScroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(bodyColor)
+            setBackgroundColor(Color.rgb(13, 19, 27))
+            setVerticalScrollBarEnabled(true)
             addView(sentCodesView)
         }
         panel.addView(sentCodesScroll, LinearLayout.LayoutParams(-1, 230))
@@ -428,13 +430,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun renderSentCodeJournal(): String {
+        if (sentCodeLog.isEmpty()) return "Пока сигналы не отправлялись."
+        return sentCodeLog.mapIndexed { index, line -> if (index == 0 && !line.contains("✓ ПОДОШЁЛ")) "▶ $line  •  ТЕКУЩИЙ" else line }.joinToString("\n\n")
+    }
+
+    private fun refreshSentCodeJournal(scrollToLatest: Boolean = false) {
+        sentCodesView?.text = renderSentCodeJournal()
+        sentCodesView?.setTextColor(Color.WHITE)
+        sentCodesView?.setBackgroundColor(Color.rgb(13, 19, 27))
+        sentCodesScroll?.setBackgroundColor(Color.rgb(13, 19, 27))
+        if (scrollToLatest) sentCodesScroll?.post { sentCodesScroll?.scrollTo(0, 0) }
+    }
+
     private fun appendSentCode(candidate: String): Int {
         sentCodeCounter++
         sentCodeLog.add(0, "№$sentCodeCounter  •  $candidate")
         while (sentCodeLog.size > 80) sentCodeLog.removeAt(sentCodeLog.lastIndex)
         getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("sent_log", JSONArray(sentCodeLog).toString()).putInt("sent_log_counter", sentCodeCounter).putInt("last_candidate_number", sentCodeCounter).apply()
-        sentCodesView?.text = sentCodeLog.joinToString("\n")
-        sentCodesScroll?.post { sentCodesScroll?.fullScroll(ScrollView.FOCUS_UP) }
+        refreshSentCodeJournal(true)
         getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putInt("manual_protocol", manualProtocol).putInt("manual_address", manualAddress).putInt("manual_command", manualCommand).putInt("manual_frequency", manualFrequencyIndex).putInt("manual_signal_number", manualSignalNumber).apply()
         return sentCodeCounter
     }
@@ -444,7 +458,7 @@ class MainActivity : Activity() {
         val index = sentCodeLog.indexOfFirst { it.startsWith("№$lastCandidateNumber ") }
         if (index >= 0 && !sentCodeLog[index].contains("✓ ПОДОШЁЛ")) {
             sentCodeLog[index] += "   ✓ ПОДОШЁЛ — СОХРАНЁН"
-            sentCodesView?.text = sentCodeLog.joinToString("\n")
+            refreshSentCodeJournal(false)
             getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("sent_log", JSONArray(sentCodeLog).toString()).apply()
         }
     }
