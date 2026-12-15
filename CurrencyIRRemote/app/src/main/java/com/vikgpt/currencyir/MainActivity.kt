@@ -3,6 +3,8 @@ package com.vikgpt.currencyir
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.hardware.ConsumerIrManager
 import android.content.Context
 import android.graphics.Color
@@ -16,6 +18,15 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private var protocolIndex = 0
     private var frequencyHz = 38000
+    private val scanHandler = Handler(Looper.getMainLooper())
+    private var scanRunning = false
+    private var scanProtocol = 0
+    private var scanAddress = 0
+    private var scanCommand = 0
+    private var scanDialog: AlertDialog? = null
+    private var scanInfo: TextView? = null
+    private var lastCandidate = ""
+    private val scanTick = object : Runnable { override fun run() { scanNext() } }
     private val protocols = listOf("NEC", "NEC Extended", "Samsung", "JVC", "Sony SIRC", "Philips RC5")
     private val codes = mapOf("POWER" to 0x0C, "MENU" to 0x10, "DISPLAY" to 0x1C, "RETURN" to 0x0B,
         "OK" to 0x16, "UP" to 0x18, "DOWN" to 0x19, "LEFT" to 0x1A, "RIGHT" to 0x1B,
@@ -102,18 +113,122 @@ class MainActivity : Activity() {
 
         root.addView(shell,LinearLayout.LayoutParams(-1,0,1f))
         val bottom=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        val scan=TextView(this).apply {
+            text="⌕ ПОИСК КОМАНД"; textSize=12f; setTextColor(white); gravity=Gravity.CENTER
+            background=rounded(Color.rgb(39,91,117),14f); setPadding(6,10,6,10)
+            setOnClickListener { showScanner() }
+        }
         val settings=TextView(this).apply {
-            text="⚙ Настройки сигнала"; textSize=13f; setTextColor(white); gravity=Gravity.CENTER
-            background=rounded(Color.rgb(52,61,73),14f); setPadding(12,12,12,12)
+            text="⚙ НАСТРОЙКИ"; textSize=12f; setTextColor(white); gravity=Gravity.CENTER
+            background=rounded(Color.rgb(52,61,73),14f); setPadding(6,10,6,10)
             setOnClickListener { showSignalSettings() }
         }
-        bottom.addView(settings,LinearLayout.LayoutParams(0,44,1f).apply { setMargins(2,4,2,2) })
+        bottom.addView(scan,LinearLayout.LayoutParams(0,48,1f).apply { setMargins(2,4,3,2) })
+        bottom.addView(settings,LinearLayout.LayoutParams(0,48,1f).apply { setMargins(3,4,2,2) })
         root.addView(bottom)
         root.addView(text("Профиль сигнала экспериментальный • команды табло не подтверждены",10f,Color.rgb(237,181,110)),LinearLayout.LayoutParams(-1,34))
         setContentView(root)
     }
 
-    private fun showSignalSettings() {
+    private fun showScanner() {
+        if (!ir.hasIrEmitter()) {
+            status.text = "На телефоне не найден ИК-передатчик"
+            return
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 8, 22, 12)
+        }
+        panel.addView(text("Автоматический перебор ИК-команд", 17f, white, true))
+        panel.addView(text("Телефон передаёт тестовые сигналы. Смотри на табло. При любой реакции нажми «Нашёл». Прибор не сообщает телефону, какой сигнал сработал.", 13f, secondary))
+        scanInfo = text("Готово к запуску • 6 протоколов • 8 адресов • 32 команды", 13f, white, true)
+        panel.addView(scanInfo)
+        panel.addView(text("Перебор идёт последовательно, примерно один сигнал каждые 350 мс. Можно остановить в любой момент.", 12f, secondary))
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val start = Button(this).apply { text = "НАЧАТЬ" }
+        val stop = Button(this).apply { text = "СТОП"; isEnabled = false }
+        val found = Button(this).apply { text = "НАШЁЛ"; isEnabled = false }
+        buttons.addView(start, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(stop, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(found, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(buttons)
+        val dialog = AlertDialog.Builder(this).setTitle("Поиск команд").setView(panel)
+            .setNegativeButton("Закрыть", null).create()
+        scanDialog = dialog
+        start.setOnClickListener {
+            if (scanRunning) return@setOnClickListener
+            scanProtocol = 0; scanAddress = 0; scanCommand = 0
+            scanRunning = true
+            start.isEnabled = false; stop.isEnabled = true; found.isEnabled = true
+            scanInfo?.text = "Поиск запущен…"
+            scanHandler.post(scanTick)
+        }
+        stop.setOnClickListener {
+            stopScan()
+            scanInfo?.text = "Остановлено. Последний сигнал: $lastCandidate"
+            start.isEnabled = true; stop.isEnabled = false
+        }
+        found.setOnClickListener {
+            stopScan()
+            val candidate = lastCandidate
+            getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("last_candidate", candidate).apply()
+            scanInfo?.text = "Кандидат сохранён: $candidate"
+            status.text = "Сохранён найденный кандидат: $candidate"
+            start.isEnabled = true; stop.isEnabled = false
+        }
+        dialog.setOnDismissListener { stopScan(); scanDialog = null; scanInfo = null }
+        dialog.show()
+    }
+
+    private fun stopScan() {
+        scanRunning = false
+        scanHandler.removeCallbacks(scanTick)
+    }
+
+    private fun scanNext() {
+        if (!scanRunning) return
+        if (scanProtocol >= protocols.size) {
+            stopScan()
+            scanInfo?.text = "Перебор завершён. Реакции не отмечены."
+            status.text = "Поиск завершён: проверь, заметил ли ты реакцию табло"
+            return
+        }
+        try {
+            sendFrame(scanProtocol, scanAddress, scanCommand)
+            lastCandidate = "${protocols[scanProtocol]} • адрес $scanAddress • команда $scanCommand"
+            scanInfo?.text = "Передано: $lastCandidate\nПротокол ${scanProtocol + 1}/${protocols.size}"
+            status.text = "Поиск: $lastCandidate"
+        } catch (e: Exception) {
+            stopScan()
+            scanInfo?.text = "Ошибка передачи: ${e.message}"
+            status.text = "Ошибка ИК-передачи: ${e.message}"
+            return
+        }
+        scanCommand++
+        if (scanCommand >= 32) {
+            scanCommand = 0
+            scanAddress++
+            if (scanAddress >= 8) {
+                scanAddress = 0
+                scanProtocol++
+            }
+        }
+        scanHandler.postDelayed(scanTick, 350)
+    }
+
+    private fun sendFrame(protocol: Int, address: Int, command: Int) {
+        val data = when (protocols[protocol]) {
+            "NEC" -> nec(address, command, false)
+            "NEC Extended" -> nec(address, command, true)
+            "Samsung" -> nec(address, command, false, 4500, 4500)
+            "JVC" -> jvc(address, command)
+            "Sony SIRC" -> sony(address, command)
+            else -> rc5(address, command)
+        }
+        ir.transmit(frequencyHz, data)
+    }
+
+    override fun onDestroy() {\n        stopScan()\n        super.onDestroy()\n    }\n\n    private fun showSignalSettings() {
         val layout=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(22,8,22,4) }
         layout.addView(text("Протокол ИК",14f,white,true))
         val p=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,protocols); setSelection(protocolIndex) }
