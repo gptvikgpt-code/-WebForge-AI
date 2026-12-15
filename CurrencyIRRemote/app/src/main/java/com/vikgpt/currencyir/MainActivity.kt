@@ -159,6 +159,7 @@ class MainActivity : Activity() {
     private var manualInfo: TextView? = null
     private var manualSavedInfo: TextView? = null
     private var sentCodesView: TextView? = null
+    private var scanCurrentSignalView: TextView? = null
     private var sentCodesScroll: ScrollView? = null
     private val sentCodeLog = ArrayList<String>()
     private var sentCodeCounter = 0
@@ -199,7 +200,11 @@ class MainActivity : Activity() {
         autoRow.addView(autoStop, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(autoRow)
         panel.addView(text("Автоподбор слушает микрофон. При звуковом сигнале табло остановит перебор и сохранит последний отправленный код.", 12f, secondary))
-        panel.addView(text("ЖУРНАЛ АВТОПОДБОРА • ПОСЛЕДНИЕ СВЕРХУ", 13f, secondary, true))
+        scanCurrentSignalView = text("ОЖИДАНИЕ ПЕРВОГО СИГНАЛА", 16f, Color.rgb(255, 213, 92), true)
+        scanCurrentSignalView?.setPadding(12, 14, 12, 14)
+        scanCurrentSignalView?.background = rounded(Color.rgb(28, 38, 48), 14f, Color.rgb(255, 193, 7))
+        panel.addView(scanCurrentSignalView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10; bottomMargin = 10 })
+        panel.addView(text("ЖУРНАЛ ОТПРАВЛЕННЫХ СИГНАЛОВ", 13f, secondary, true))
         sentCodesView = text("Пока сигналы не отправлялись.", 12f, white)
         sentCodesView?.gravity = Gravity.START
         sentCodesScroll = ScrollView(this).apply {
@@ -354,6 +359,8 @@ class MainActivity : Activity() {
         markLastSentCodeAsFound()
         prefs.edit().putString("saved_codes", arr.toString()).putString("last_candidate", lastCandidate).apply()
         manualSavedInfo?.text = savedCodesText()
+        scanCurrentSignalView?.text = "✓ ТАБЛО ПОДАЛО ЗВУК\nНАЙДЕН И СОХРАНЁН КОД №$num\n$lastCandidate"
+        scanCurrentSignalView?.setTextColor(Color.rgb(125, 235, 155))
         manualInfo?.text = "ПИСК ОБНАРУЖЕН!\nПеребор остановлен.\nСОХРАНЁН КОД №$num\n$lastCandidate"
         status.text = "Писк табло: сохранён код №$num"
         autoButton?.isEnabled = true; autoStopButton?.isEnabled = false
@@ -390,7 +397,7 @@ class MainActivity : Activity() {
         val index = sentCodeLog.indexOfFirst { it.startsWith("№$lastCandidateNumber ") }
         if (index >= 0 && !sentCodeLog[index].contains("✓ ПОДОШЁЛ")) {
             sentCodeLog[index] += "   ✓ ПОДОШЁЛ — СОХРАНЁН"
-            sentCodesView?.text = sentCodeLog.joinToString("\\n")
+            sentCodesView?.text = sentCodeLog.joinToString("\n")
         }
     }
 
@@ -430,6 +437,7 @@ class MainActivity : Activity() {
             lastCandidateFrequency = frequencyHz
             lastCandidateNumber = appendSentCode(lastCandidate)
             scanInfo?.text = "Передано: $lastCandidate\nПрофиль ${scanProtocol + 1}/${protocols.size}"
+            scanCurrentSignalView?.text = "СЕЙЧАС ОТПРАВЛЕН СИГНАЛ №$lastCandidateNumber\n$lastCandidate"
             if (autoMode) manualInfo?.text = "АВТОПОДБОР РАБОТАЕТ…\n$lastCandidate\nЖду звуковую реакцию табло."
             status.text = "Поиск: $lastCandidate"
         } catch (e: Exception) {
