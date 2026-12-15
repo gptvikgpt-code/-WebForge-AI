@@ -181,10 +181,17 @@ class MainActivity : Activity() {
         }
         panel.addView(text("АВТОПОДБОР ИК-КОДОВ", 18f, white, true))
         panel.addView(text("Нажимай «ПОДАТЬ СИГНАЛ». После каждого нажатия табло проверяй визуально и на слух. Если сигнал подходит — нажми «СОХРАНИТЬ». Сигналы телефон сам распознать не может.", 13f, secondary))
+        val scanPrefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
         sentCodeLog.clear()
-        sentCodeCounter = 0
-        lastCandidateNumber = 0
-        manualInfo = text("Готов к отправке. Первый сигнал ещё не передан.", 14f, white, true)
+        try { val savedLog = JSONArray(scanPrefs.getString("sent_log", "[]") ?: "[]"); for (i in 0 until savedLog.length()) sentCodeLog.add(savedLog.optString(i)) } catch (_: Exception) {}
+        sentCodeCounter = scanPrefs.getInt("sent_log_counter", sentCodeLog.size)
+        manualProtocol = scanPrefs.getInt("manual_protocol", 0).coerceIn(0, protocols.lastIndex)
+        manualAddress = scanPrefs.getInt("manual_address", 0).coerceIn(0, 255)
+        manualCommand = scanPrefs.getInt("manual_command", 0).coerceIn(0, 255)
+        manualFrequencyIndex = scanPrefs.getInt("manual_frequency", 0).coerceIn(0, scanFrequencies.lastIndex)
+        manualSignalNumber = scanPrefs.getInt("manual_signal_number", sentCodeCounter)
+        lastCandidateNumber = scanPrefs.getInt("last_candidate_number", 0)
+        manualInfo = text("Позиция перебора восстановлена. Следующий сигнал будет отправлен с сохранённого места.", 14f, white, true)
         panel.addView(manualInfo)
         val send = Button(this).apply { text = "ПОДАТЬ СИГНАЛ" }
         val save = Button(this).apply { text = "СОХРАНИТЬ КОД"; isEnabled = false }
@@ -206,7 +213,7 @@ class MainActivity : Activity() {
         scanCurrentSignalView?.background = rounded(Color.rgb(28, 38, 48), 14f, Color.rgb(255, 193, 7))
         panel.addView(scanCurrentSignalView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10; bottomMargin = 10 })
         panel.addView(text("ЖУРНАЛ ОТПРАВЛЕННЫХ СИГНАЛОВ", 13f, secondary, true))
-        sentCodesView = text("Пока сигналы не отправлялись.", 12f, white)
+        sentCodesView = text(if (sentCodeLog.isEmpty()) "Пока сигналы не отправлялись." else sentCodeLog.joinToString("\n"), 12f, white)
         sentCodesView?.gravity = Gravity.START or Gravity.TOP
         sentCodesView?.setPadding(12, 12, 12, 12)
         sentCodesView?.setBackgroundColor(bodyColor)
@@ -425,8 +432,10 @@ class MainActivity : Activity() {
         sentCodeCounter++
         sentCodeLog.add(0, "№$sentCodeCounter  •  $candidate")
         while (sentCodeLog.size > 80) sentCodeLog.removeAt(sentCodeLog.lastIndex)
+        getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("sent_log", JSONArray(sentCodeLog).toString()).putInt("sent_log_counter", sentCodeCounter).putInt("last_candidate_number", sentCodeCounter).apply()
         sentCodesView?.text = sentCodeLog.joinToString("\n")
         sentCodesScroll?.post { sentCodesScroll?.fullScroll(ScrollView.FOCUS_UP) }
+        getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putInt("manual_protocol", manualProtocol).putInt("manual_address", manualAddress).putInt("manual_command", manualCommand).putInt("manual_frequency", manualFrequencyIndex).putInt("manual_signal_number", manualSignalNumber).apply()
         return sentCodeCounter
     }
 
@@ -436,6 +445,7 @@ class MainActivity : Activity() {
         if (index >= 0 && !sentCodeLog[index].contains("✓ ПОДОШЁЛ")) {
             sentCodeLog[index] += "   ✓ ПОДОШЁЛ — СОХРАНЁН"
             sentCodesView?.text = sentCodeLog.joinToString("\n")
+            getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("sent_log", JSONArray(sentCodeLog).toString()).apply()
         }
     }
 
