@@ -265,20 +265,45 @@ class MainActivity : Activity() {
             val rate = 16000
             val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) return false
-            val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 4096))
+            val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 2048))
             if (recorder.state != AudioRecord.STATE_INITIALIZED) { recorder.release(); return false }
-            audioRecord = recorder; audioListening = true; recorder.startRecording()
+            audioRecord = recorder
+            audioListening = true
+            recorder.startRecording()
             Thread {
-                val buffer = ShortArray(1024)
-                var hits = 0
+                // Short 16 ms windows catch brief board beeps that the old 64 ms x 3 detector missed.
+                val buffer = ShortArray(256)
+                var noiseFloor = 450.0
+                var loudWindows = 0
+                var warmupWindows = 0
                 while (audioListening) {
                     val n = try { recorder.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
-                    if (n > 0) {
-                        var sum = 0.0
-                        for (i in 0 until n) { val v = buffer[i].toDouble(); sum += v * v }
-                        val rms = kotlin.math.sqrt(sum / n)
-                        if (rms > 5200.0) hits++ else hits = maxOf(0, hits - 1)
-                        if (hits >= 3) { runOnUiThread { onBoardBeepDetected() }; break }
+                    if (n <= 0) continue
+                    var sum = 0.0
+                    var peak = 0
+                    for (i in 0 until n) {
+                        val v = buffer[i].toInt()
+                        val av = kotlin.math.abs(v)
+                        if (av > peak) peak = av
+                        sum += v.toDouble() * v.toDouble()
+                    }
+                    val rms = kotlin.math.sqrt(sum / n)
+                    warmupWindows++
+                    if (warmupWindows <= 12) {
+                        noiseFloor = noiseFloor * 0.8 + rms * 0.2
+                        continue
+                    }
+                    val threshold = maxOf(1500.0, noiseFloor * 2.4)
+                    val isBeepLike = rms >= threshold && peak >= 2600
+                    if (isBeepLike) loudWindows++ else {
+                        loudWindows = maxOf(0, loudWindows - 1)
+                        noiseFloor = noiseFloor * 0.97 + rms * 0.03
+                    }
+                    // Two adjacent short windows are enough; detection is posted only once.
+                    if (loudWindows >= 2 && audioListening) {
+                        audioListening = false
+                        runOnUiThread { onBoardBeepDetected() }
+                        break
                     }
                 }
             }.apply { name = "BoardBeepDetector"; isDaemon = true; start() }
@@ -374,7 +399,7 @@ class MainActivity : Activity() {
         getSharedPreferences("ir_scan", MODE_PRIVATE).edit()
             .putInt("auto_protocol", scanProtocol).putInt("auto_address", scanAddress)
             .putInt("auto_command", scanCommand).putInt("auto_frequency", scanFrequencyIndex).apply()
-        scanHandler.postDelayed(scanTick, 110)
+        scanHandler.postDelayed(scanTick, 300)
     }
 
     private fun sendFrame(protocol: Int, address: Int, command: Int) {
