@@ -1,0 +1,44 @@
+name: Build Currency IR Remote APK
+
+on:
+  push:
+    paths:
+      - "CurrencyIRRemote/**"
+      - ".github/workflows/currency-ir-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        working-directory: CurrencyIRRemote
+        run: gradle assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CurrencyIRRemote-debug-apk
+          path: CurrencyIRRemote/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish direct APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: currency-ir-v0.1.${{ github.run_number }}
+          name: Currency IR Remote v0.1.${{ github.run_number }}
+          files: CurrencyIRRemote/app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
