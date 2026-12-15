@@ -60,30 +60,30 @@ class MainActivity : Activity() {
     private fun row(parent:LinearLayout, items:List<Triple<String,String,String>>, h:Int) {
         val line=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
         items.forEach { (caption,command,kind) ->
-            line.addView(key(caption,command,kind,h),LinearLayout.LayoutParams(0,h,1f).apply { setMargins(4,4,4,4) })
+            line.addView(key(caption,command,kind,h),LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(4,3,4,3) })
         }
-        parent.addView(line,LinearLayout.LayoutParams(-1,h+12))
+        parent.addView(line,LinearLayout.LayoutParams(-1,0,1f))
     }
 
     private fun heading(parent:LinearLayout, value:String) {
-        parent.addView(text(value,12f,secondary,true),LinearLayout.LayoutParams(-1,40))
+        parent.addView(text(value,12f,secondary,true),LinearLayout.LayoutParams(-1,0,0.52f))
     }
 
     private fun buildRemote() {
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(12,10,12,16); setBackgroundColor(bg) }
+        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(8,6,8,8); setBackgroundColor(bg) }
         val header=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
             background=rounded(Color.rgb(13,17,22),17f); setPadding(10,8,10,8)
         }
         header.addView(text("CURRENCY BOARD",10f,secondary,true))
-        header.addView(text("ПУЛЬТ УПРАВЛЕНИЯ",20f,white,true))
+        header.addView(text("ПУЛЬТ УПРАВЛЕНИЯ",17f,white,true))
         status=text(if(ir.hasIrEmitter()) "● ИК-передатчик телефона обнаружен" else "● ИК-передатчик не обнаружен",11f,Color.rgb(120,210,157))
         header.addView(status)
-        root.addView(header,LinearLayout.LayoutParams(-1,96).apply { bottomMargin=12 })
+        root.addView(header,LinearLayout.LayoutParams(-1,68).apply { bottomMargin=6 })
 
         val shell=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; background=rounded(bodyColor,26f,Color.rgb(73,82,94))
-            setPadding(12,14,12,16)
+            setPadding(8,6,8,8)
         }
         heading(shell,"УПРАВЛЕНИЕ")
         row(shell,listOf(Triple("ПИТАНИЕ","POWER","power"),Triple("MENU","MENU","function"),Triple("DISPLAY","DISPLAY","function")),58)
@@ -100,17 +100,17 @@ class MainActivity : Activity() {
         row(shell,listOf(Triple("◀","LEFT","nav"),Triple("OK","OK","function"),Triple("▶","RIGHT","nav")),50)
         row(shell,listOf(Triple("▼","DOWN","nav")),46)
 
-        root.addView(shell,LinearLayout.LayoutParams(-1,-2))
+        root.addView(shell,LinearLayout.LayoutParams(-1,0,1f))
         val bottom=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val settings=TextView(this).apply {
             text="⚙ Настройки сигнала"; textSize=13f; setTextColor(white); gravity=Gravity.CENTER
             background=rounded(Color.rgb(52,61,73),14f); setPadding(12,12,12,12)
             setOnClickListener { showSignalSettings() }
         }
-        bottom.addView(settings,LinearLayout.LayoutParams(0,50,1f).apply { setMargins(2,10,2,0) })
+        bottom.addView(settings,LinearLayout.LayoutParams(0,44,1f).apply { setMargins(2,4,2,2) })
         root.addView(bottom)
-        root.addView(text("Профиль сигнала пока экспериментальный. Реакция табло не подтверждена.",10f,Color.rgb(237,181,110)))
-        setContentView(ScrollView(this).apply { isFillViewport=true; addView(root) })
+        root.addView(text("Профиль сигнала экспериментальный • команды табло не подтверждены",10f,Color.rgb(237,181,110)),LinearLayout.LayoutParams(-1,34))
+        setContentView(root)
     }
 
     private fun showSignalSettings() {
