@@ -10,13 +10,14 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import android.content.res.ColorStateList
 
 class MainActivity : Activity() {
     private lateinit var ir: ConsumerIrManager
     private lateinit var status: TextView
     private lateinit var log: TextView
 
-    // Candidate JVC-style command set. Exact compatibility with this board is not yet verified.
+    // Candidate command profile only; exact compatibility with this currency board is unverified.
     private val address = 0xC0
     private val keys = mapOf(
         "POWER" to 0xE8, "DISPLAY" to 0x20, "MUTING" to 0x38,
@@ -25,98 +26,186 @@ class MainActivity : Activity() {
         "7" to 0xE4, "8" to 0x14, "9" to 0x94, "-/--" to 0xB9,
         "UP" to 0x3E, "DOWN" to 0xDE, "LEFT" to 0xDA, "RIGHT" to 0x5A,
         "CHANNEL+" to 0x98, "CHANNEL-" to 0x18,
-        "VOL+" to 0x78, "VOL-" to 0xF8,
-        "SCAN" to 0xCE, "TIMER" to 0xC0
+        "VOL+" to 0x78, "VOL-" to 0xF8, "SCAN" to 0xCE, "TIMER" to 0xC0
     )
+
+    private val bg = Color.rgb(28, 31, 36)
+    private val panel = Color.rgb(43, 47, 54)
+    private val keyColor = Color.rgb(72, 78, 87)
+    private val keyEdge = Color.rgb(104, 112, 123)
+    private val textColor = Color.rgb(245, 246, 248)
+    private val muted = Color.rgb(176, 184, 194)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ir = getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
         buildUi()
-        status.text = if (ir.hasIrEmitter()) "ИК-передатчик телефона обнаружен"
-            else "ИК-передатчик телефона не обнаружен"
+        status.text = if (ir.hasIrEmitter()) "ИК-передатчик готов • 38 кГц"
+            else "ИК-передатчик не обнаружен"
+    }
+
+    private fun shape(color: Int, radius: Float, stroke: Int = keyEdge): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius
+            setStroke(1, stroke)
+        }
+
+    private fun label(value: String, size: Float, color: Int = textColor, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+            setPadding(6, 5, 6, 5)
+        }
+
+    private fun makeKey(caption: String, code: String, kind: String = "normal"): Button =
+        Button(this).apply {
+            text = caption
+            textSize = when (kind) { "number" -> 21f; "power" -> 13f; else -> 12f }
+            setTextColor(if (kind == "power") Color.WHITE else textColor)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            isAllCaps = false
+            gravity = Gravity.CENTER
+            minHeight = 0
+            minimumHeight = 0
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(3, 3, 3, 3)
+            background = shape(
+                when (kind) {
+                    "power" -> Color.rgb(164, 52, 48)
+                    "number" -> Color.rgb(83, 89, 98)
+                    "nav" -> Color.rgb(62, 70, 81)
+                    "function" -> Color.rgb(54, 91, 112)
+                    else -> keyColor
+                }, if (kind == "number") 30f else 11f
+            )
+            stateListAnimator = null
+            setOnClickListener { sendKey(code) }
+        }
+
+    private fun addRow(parent: LinearLayout, items: List<Triple<String, String, String>>, height: Int = 52) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        items.forEach { (caption, code, kind) ->
+            val button = makeKey(caption, code, kind)
+            row.addView(button, LinearLayout.LayoutParams(0, height, 1f).apply {
+                setMargins(4, 4, 4, 4)
+            })
+        }
+        parent.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, height + 8
+        ))
+    }
+
+    private fun section(parent: LinearLayout, name: String) {
+        parent.addView(label(name, 11f, muted, true), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 34
+        ))
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 18, 16, 24)
-            setBackgroundColor(Color.rgb(20, 27, 38))
-        }
-        fun text(s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) =
-            TextView(this).apply {
-                text = s
-                textSize = size
-                setTextColor(color)
-                gravity = Gravity.CENTER
-                setPadding(5, 8, 5, 8)
-                if (bold) setTypeface(null, Typeface.BOLD)
-            }
-        fun section(s: String) {
-            root.addView(text(s, 15f, Color.rgb(167, 190, 218), true))
-        }
-        fun row(vararg buttons: Pair<String, String>) {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            buttons.forEach { (caption, code) ->
-                val b = TextView(this).apply {
-                    text = caption
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(4, 8, 4, 8)
-                    background = GradientDrawable().apply {
-                        setColor(Color.rgb(48, 65, 87))
-                        cornerRadius = 14f
-                        setStroke(1, Color.rgb(82, 105, 134))
-                    }
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { sendKey(code) }
-                }
-                r.addView(b, LinearLayout.LayoutParams(0, 54, 1f).apply {
-                    setMargins(4, 4, 4, 4)
-                })
-            }
-            root.addView(r)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(bg)
+            setPadding(12, 12, 12, 18)
         }
 
-        root.addView(text("ПУЛЬТ ВАЛЮТНОГО ТАБЛО", 21f, Color.WHITE, true))
-        root.addView(text("ИК-пульт · тестовый профиль команд", 13f, Color.LTGRAY))
-        status = text("Проверка ИК-передатчика…", 13f, Color.rgb(116, 215, 164))
-        root.addView(status)
+        // Top panel resembling the small LCD area on a physical remote.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = shape(Color.rgb(17, 22, 27), 18f, Color.rgb(67, 76, 86))
+            setPadding(12, 8, 12, 8)
+        }
+        header.addView(label("CURRENCY", 10f, Color.rgb(145, 164, 180), true))
+        header.addView(label("ПУЛЬТ УПРАВЛЕНИЯ", 19f, textColor, true))
+        status = label("Проверка ИК-передатчика…", 11f, Color.rgb(123, 205, 157))
+        header.addView(status)
+        outer.addView(header, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 94
+        ).apply { setMargins(2, 0, 2, 12) })
 
-        section("УПРАВЛЕНИЕ")
-        row("⏻\nПИТАНИЕ" to "POWER", "DISPLAY" to "DISPLAY", "MUTE" to "MUTING")
-        row("ТАЙМЕР" to "TIMER", "СКАНИРОВАНИЕ" to "SCAN", "НАЗАД" to "RETURN")
+        // Physical remote body.
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(panel, 24f, Color.rgb(78, 84, 94))
+            setPadding(10, 8, 10, 12)
+        }
 
-        section("ЦИФРОВАЯ КЛАВИАТУРА")
-        row("1" to "1", "2" to "2", "3" to "3")
-        row("4" to "4", "5" to "5", "6" to "6")
-        row("7" to "7", "8" to "8", "9" to "9")
-        row("−/−−" to "-/--", "0" to "0", "ВВОД" to "RETURN")
+        section(body, "ОСНОВНЫЕ КНОПКИ")
+        addRow(body, listOf(
+            Triple("⏻\nPOWER", "POWER", "power"),
+            Triple("DISPLAY", "DISPLAY", "function"),
+            Triple("MUTE", "MUTING", "normal")
+        ), 58)
+        addRow(body, listOf(
+            Triple("TIMER", "TIMER", "normal"),
+            Triple("SCAN", "SCAN", "normal"),
+            Triple("RETURN", "RETURN", "normal")
+        ), 48)
 
-        section("НАВИГАЦИЯ")
-        row("▲" to "UP")
-        row("◀" to "LEFT", "OK" to "RETURN", "▶" to "RIGHT")
-        row("▼" to "DOWN")
+        section(body, "ЦИФРОВАЯ КЛАВИАТУРА")
+        addRow(body, listOf(Triple("1","1","number"),Triple("2","2","number"),Triple("3","3","number")), 58)
+        addRow(body, listOf(Triple("4","4","number"),Triple("5","5","number"),Triple("6","6","number")), 58)
+        addRow(body, listOf(Triple("7","7","number"),Triple("8","8","number"),Triple("9","9","number")), 58)
+        addRow(body, listOf(Triple("−/−−","-/--","normal"),Triple("0","0","number"),Triple("ВВОД","RETURN","function")), 52)
 
-        section("ДОПОЛНИТЕЛЬНО")
-        row("КАНАЛ −" to "CHANNEL-", "КАНАЛ +" to "CHANNEL+")
-        row("ГРОМКОСТЬ −" to "VOL-", "ГРОМКОСТЬ +" to "VOL+")
+        section(body, "НАВИГАЦИЯ")
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        fun navButton(caption: String, code: String, width: Int) {
+            val b = makeKey(caption, code, "nav")
+            nav.addView(b, LinearLayout.LayoutParams(width, 46).apply {
+                setMargins(4, 3, 4, 3)
+            })
+        }
+        navButton("▲", "UP", 104)
+        val middle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(Triple("◀","LEFT","nav"),Triple("OK","RETURN","function"),Triple("▶","RIGHT","nav")).forEach { (cap, code, kind) ->
+            middle.addView(makeKey(cap, code, kind), LinearLayout.LayoutParams(88, 48).apply {
+                setMargins(4, 3, 4, 3)
+            })
+        }
+        nav.addView(middle)
+        navButton("▼", "DOWN", 104)
+        body.addView(nav)
 
-        log = text("Нажмите кнопку и проверьте реакцию табло.", 13f, Color.LTGRAY)
-        root.addView(log)
-        root.addView(text("Внимание: команды JVC приведены как проверяемая гипотеза. Точный протокол платы пока не установлен.", 12f, Color.rgb(255, 190, 100)))
-        setContentView(ScrollView(this).apply { addView(root) })
+        section(body, "ДОПОЛНИТЕЛЬНО")
+        addRow(body, listOf(Triple("CH −","CHANNEL-","normal"),Triple("CH +","CHANNEL+","normal")), 48)
+        addRow(body, listOf(Triple("VOL −","VOL-","normal"),Triple("VOL +","VOL+","normal")), 48)
+
+        log = label("Готов к отправке команд", 12f, muted)
+        body.addView(log, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 42
+        ))
+        body.addView(label("Профиль команд JVC RM-C364 • совместимость с этим табло не подтверждена", 10f, Color.rgb(239, 184, 111)))
+
+        outer.addView(body, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(bg)
+            addView(outer)
+        }
+        setContentView(scroll)
     }
 
     private fun sendKey(key: String) {
         if (!ir.hasIrEmitter()) {
-            log.text = "ИК-передатчик не обнаружен."
+            log.text = "ИК-передатчик не обнаружен"
             return
         }
         val cmd = keys[key]
@@ -126,11 +215,11 @@ class MainActivity : Activity() {
         }
         try {
             ir.transmit(38000, jvc(address, cmd))
-            log.text = "ИК-команда отправлена: $key"
+            log.text = "Отправлена команда: $key"
         } catch (e: SecurityException) {
-            log.text = "Нет разрешения TRANSMIT_IR. Установите обновлённую версию приложения."
+            log.text = "Нет разрешения на ИК-передачу"
         } catch (e: Exception) {
-            log.text = "Ошибка ИК-передачи: ${e.message}"
+            log.text = "Ошибка передачи: ${e.message}"
         }
     }
 
