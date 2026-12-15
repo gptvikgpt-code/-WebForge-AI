@@ -163,6 +163,10 @@ class MainActivity : Activity() {
     private val sentCodeLog = ArrayList<String>()
     private var sentCodeCounter = 0
     private var lastCandidateNumber = 0
+    private var lastCandidateProtocol = 0
+    private var lastCandidateAddress = 0
+    private var lastCandidateCommand = 0
+    private var lastCandidateFrequency = 38000
 
     private fun showScanner() {
         if (!ir.hasIrEmitter()) {
@@ -216,6 +220,10 @@ class MainActivity : Activity() {
                 manualSignalNumber++
                 manualLastCandidate = "№$manualSignalNumber • ${protocols[manualProtocol]} • адрес $manualAddress • команда $manualCommand • ${frequencyHz / 1000} кГц"
                 lastCandidate = manualLastCandidate
+                lastCandidateProtocol = manualProtocol
+                lastCandidateAddress = manualAddress
+                lastCandidateCommand = manualCommand
+                lastCandidateFrequency = frequencyHz
                 lastCandidateNumber = appendSentCode(manualLastCandidate)
                 manualInfo?.text = "ОТПРАВЛЕН СИГНАЛ\n$manualLastCandidate\n\nЕсли табло подало звук или изменилось — сохрани этот код."
                 save.isEnabled = true
@@ -342,7 +350,7 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
         val arr = try { JSONArray(prefs.getString("saved_codes", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val num = arr.length() + 1
-        arr.put(JSONObject().put("number", num).put("candidate", lastCandidate).put("protocol", scanProtocol).put("address", scanAddress).put("command", scanCommand).put("frequency", frequencyHz))
+        arr.put(JSONObject().put("number", num).put("candidate", lastCandidate).put("protocol", lastCandidateProtocol).put("address", lastCandidateAddress).put("command", lastCandidateCommand).put("frequency", lastCandidateFrequency))
         markLastSentCodeAsFound()
         prefs.edit().putString("saved_codes", arr.toString()).putString("last_candidate", lastCandidate).apply()
         manualSavedInfo?.text = savedCodesText()
@@ -416,6 +424,10 @@ class MainActivity : Activity() {
             frequencyHz = scanFrequencies[scanFrequencyIndex]
             sendFrame(scanProtocol, scanAddress, scanCommand)
             lastCandidate = "${protocols[scanProtocol]} • адрес $scanAddress • команда $scanCommand • ${frequencyHz / 1000} кГц"
+            lastCandidateProtocol = scanProtocol
+            lastCandidateAddress = scanAddress
+            lastCandidateCommand = scanCommand
+            lastCandidateFrequency = frequencyHz
             lastCandidateNumber = appendSentCode(lastCandidate)
             scanInfo?.text = "Передано: $lastCandidate\\nПрофиль ${scanProtocol + 1}/${protocols.size}"
             if (autoMode) manualInfo?.text = "АВТОПОДБОР РАБОТАЕТ…\\n$lastCandidate\\nЖду звуковую реакцию табло."
