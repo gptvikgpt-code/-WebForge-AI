@@ -6,6 +6,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.hardware.ConsumerIrManager
+import android.media.AudioRecord
+import android.media.AudioFormat
+import android.media.MediaRecorder
+import android.content.pm.PackageManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -33,6 +37,12 @@ class MainActivity : Activity() {
     private var scanStopButton: Button? = null
     private var scanFoundButton: Button? = null
     private var lastCandidate = ""
+    private var audioRecord: AudioRecord? = null
+    @Volatile private var audioListening = false
+    private var autoStartPending = false
+    private var autoButton: Button? = null
+    private var autoStopButton: Button? = null
+    private var autoMode = false
     private val scanTick = object : Runnable { override fun run() { scanNext() } }
     private val protocols = listOf("NEC", "NEC Extended", "Samsung", "JVC", "Sony SIRC", "Philips RC5", "NEC2", "LG", "Sony SIRC-15", "Sony SIRC-20", "Panasonic / Kaseikyo", "Samsung 48-bit", "RC6")
     private val codes = mapOf("POWER" to 0x0C, "MENU" to 0x10, "DISPLAY" to 0x1C, "RETURN" to 0x0B,
@@ -168,6 +178,15 @@ class MainActivity : Activity() {
         nextRow.addView(send, LinearLayout.LayoutParams(0, -2, 1f))
         nextRow.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(nextRow)
+        val autoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val autoStart = Button(this).apply { text = "▶ АВТОПОДБОР" }
+        val autoStop = Button(this).apply { text = "■ СТОП"; isEnabled = false }
+        autoButton = autoStart
+        autoStopButton = autoStop
+        autoRow.addView(autoStart, LinearLayout.LayoutParams(0, -2, 1f))
+        autoRow.addView(autoStop, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(autoRow)
+        panel.addView(text("Автоподбор слушает микрофон. При звуковом сигнале табло остановит перебор и сохранит последний отправленный код.", 12f, secondary))
         val savedTitle = text("СОХРАНЁННЫЕ КОДЫ", 13f, secondary, true)
         panel.addView(savedTitle)
         manualSavedInfo = text(savedCodesText(), 12f, white)
@@ -189,6 +208,17 @@ class MainActivity : Activity() {
                 status.text = "Ошибка ИК-передачи: ${e.message}"
             }
         }
+        autoStart.setOnClickListener {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                autoStartPending = true
+                requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 741)
+            } else startAutoScan()
+        }
+        autoStop.setOnClickListener {
+            stopScan(); stopAudioListener(); autoMode = false
+            autoStart.isEnabled = true; autoStop.isEnabled = false
+            manualInfo?.text = "Автоподбор остановлен вручную. Последний сигнал: $lastCandidate"
+        }
         save.setOnClickListener {
             if (manualLastCandidate.isBlank()) return@setOnClickListener
             val prefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
@@ -202,8 +232,79 @@ class MainActivity : Activity() {
             manualInfo?.text = "СОХРАНЕНО: КОД №${array.length()}\n$manualLastCandidate"
             status.text = "Сохранён код №${array.length()}"
         }
-        dialog.setOnDismissListener { manualInfo = null; manualSavedInfo = null }
+        dialog.setOnDismissListener { stopScan(); stopAudioListener(); autoMode = false; manualInfo = null; manualSavedInfo = null }
         dialog.show()
+    }
+
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 741 && autoStartPending) {
+            autoStartPending = false
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startAutoScan()
+            else manualInfo?.text = "Для автостопа по писку нужен доступ к микрофону."
+        }
+    }
+
+    private fun startAutoScan() {
+        if (!ir.hasIrEmitter()) { manualInfo?.text = "ИК-передатчик не найден."; return }
+        if (!startAudioListener()) { manualInfo?.text = "Не удалось включить микрофон."; return }
+        val prefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
+        scanProtocol = prefs.getInt("auto_protocol", 0).coerceIn(0, protocols.lastIndex)
+        scanAddress = prefs.getInt("auto_address", 0).coerceIn(0, 255)
+        scanCommand = prefs.getInt("auto_command", 0).coerceIn(0, 255)
+        scanFrequencyIndex = prefs.getInt("auto_frequency", 0).coerceIn(0, scanFrequencies.lastIndex)
+        autoMode = true; scanRunning = true
+        autoButton?.isEnabled = false; autoStopButton?.isEnabled = true
+        manualInfo?.text = "АВТОПОДБОР ЗАПУЩЕН\\nПродолжаю с сохранённой позиции. Ожидаю писк табло…"
+        scanNext()
+    }
+
+    private fun startAudioListener(): Boolean {
+        return try {
+            val rate = 16000
+            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            if (min <= 0) return false
+            val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 4096))
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) { recorder.release(); return false }
+            audioRecord = recorder; audioListening = true; recorder.startRecording()
+            Thread {
+                val buffer = ShortArray(1024)
+                var hits = 0
+                while (audioListening) {
+                    val n = try { recorder.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
+                    if (n > 0) {
+                        var sum = 0.0
+                        for (i in 0 until n) { val v = buffer[i].toDouble(); sum += v * v }
+                        val rms = kotlin.math.sqrt(sum / n)
+                        if (rms > 5200.0) hits++ else hits = maxOf(0, hits - 1)
+                        if (hits >= 3) { runOnUiThread { onBoardBeepDetected() }; break }
+                    }
+                }
+            }.apply { name = "BoardBeepDetector"; isDaemon = true; start() }
+            true
+        } catch (_: Exception) { stopAudioListener(); false }
+    }
+
+    private fun stopAudioListener() {
+        audioListening = false
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
+        audioRecord = null
+    }
+
+    private fun onBoardBeepDetected() {
+        if (!autoMode || !scanRunning) return
+        stopScan(); stopAudioListener(); autoMode = false
+        val prefs = getSharedPreferences("ir_scan", MODE_PRIVATE)
+        val arr = try { JSONArray(prefs.getString("saved_codes", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val num = arr.length() + 1
+        arr.put(JSONObject().put("number", num).put("candidate", lastCandidate))
+        prefs.edit().putString("saved_codes", arr.toString()).putString("last_candidate", lastCandidate).apply()
+        manualSavedInfo?.text = savedCodesText()
+        manualInfo?.text = "ПИСК ОБНАРУЖЕН!\\nПеребор остановлен.\\nСОХРАНЁН КОД №$num\\n$lastCandidate"
+        status.text = "Писк табло: сохранён код №$num"
+        autoButton?.isEnabled = true; autoStopButton?.isEnabled = false
     }
 
     private fun advanceManualCandidate() {
@@ -238,42 +339,42 @@ class MainActivity : Activity() {
         scanHandler.removeCallbacks(scanTick)
     }
 
+
     private fun scanNext() {
         if (!scanRunning) return
         if (scanProtocol >= protocols.size) {
-            stopScan()
-            scanInfo?.text = "Перебор завершён. Реакция не подтверждена."
+            stopScan(); stopAudioListener(); autoMode = false
+            scanInfo?.text = "Перебор завершён. Реакция не обнаружена."
             scanStartButton?.isEnabled = true; scanStopButton?.isEnabled = false; scanFoundButton?.isEnabled = false
-            status.text = "Поиск завершён: проверь, заметил ли ты реакцию табло"
-            return
+            autoButton?.isEnabled = true; autoStopButton?.isEnabled = false
+            manualInfo?.text = "Перебор профилей завершён без обнаружения писка."
+            status.text = "Поиск завершён"; return
         }
         try {
-            sendFrame(scanProtocol, scanAddress, scanCommand)
             frequencyHz = scanFrequencies[scanFrequencyIndex]
+            sendFrame(scanProtocol, scanAddress, scanCommand)
             lastCandidate = "${protocols[scanProtocol]} • адрес $scanAddress • команда $scanCommand • ${frequencyHz / 1000} кГц"
-            scanInfo?.text = "Передано: $lastCandidate\nПротокол ${scanProtocol + 1}/${protocols.size}"
+            scanInfo?.text = "Передано: $lastCandidate\\nПрофиль ${scanProtocol + 1}/${protocols.size}"
+            if (autoMode) manualInfo?.text = "АВТОПОДБОР РАБОТАЕТ…\\n$lastCandidate\\nЖду звуковую реакцию табло."
             status.text = "Поиск: $lastCandidate"
         } catch (e: Exception) {
-            stopScan()
+            stopScan(); stopAudioListener(); autoMode = false
             scanInfo?.text = "Ошибка передачи: ${e.message}"
-            scanStartButton?.isEnabled = true; scanStopButton?.isEnabled = false; scanFoundButton?.isEnabled = false
-            status.text = "Ошибка ИК-передачи: ${e.message}"
-            return
+            autoButton?.isEnabled = true; autoStopButton?.isEnabled = false
+            status.text = "Ошибка ИК-передачи: ${e.message}"; return
         }
         scanCommand++
         if (scanCommand >= 256) {
-            scanCommand = 0
-            scanAddress++
-            if (scanAddress >= 32) {
-                scanAddress = 0
-                scanFrequencyIndex++
-                if (scanFrequencyIndex >= scanFrequencies.size) {
-                    scanFrequencyIndex = 0
-                    scanProtocol++
-                }
+            scanCommand = 0; scanAddress++
+            if (scanAddress >= 256) {
+                scanAddress = 0; scanFrequencyIndex++
+                if (scanFrequencyIndex >= scanFrequencies.size) { scanFrequencyIndex = 0; scanProtocol++ }
             }
         }
-        scanHandler.postDelayed(scanTick, 100)
+        getSharedPreferences("ir_scan", MODE_PRIVATE).edit()
+            .putInt("auto_protocol", scanProtocol).putInt("auto_address", scanAddress)
+            .putInt("auto_command", scanCommand).putInt("auto_frequency", scanFrequencyIndex).apply()
+        scanHandler.postDelayed(scanTick, 110)
     }
 
     private fun sendFrame(protocol: Int, address: Int, command: Int) {
@@ -297,6 +398,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopScan()
+        stopAudioListener()
         super.onDestroy()
     }
 
