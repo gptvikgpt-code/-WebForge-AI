@@ -25,11 +25,14 @@ class MainActivity : Activity() {
     private var scanCommand = 0
     private var scanDialog: AlertDialog? = null
     private var scanInfo: TextView? = null
+    private var scanStartButton: Button? = null
+    private var scanStopButton: Button? = null
+    private var scanFoundButton: Button? = null
     private var lastCandidate = ""
     private val scanTick = object : Runnable { override fun run() { scanNext() } }
     private val protocols = listOf("NEC", "NEC Extended", "Samsung", "JVC", "Sony SIRC", "Philips RC5")
     private val codes = mapOf("POWER" to 0x0C, "MENU" to 0x10, "DISPLAY" to 0x1C, "RETURN" to 0x0B,
-        "OK" to 0x16, "UP" to 0x18, "DOWN" to 0x19, "LEFT" to 0x1A, "RIGHT" to 0x1B,
+        "OK" to 0x16, "MUTE" to 0x0D, "UP" to 0x18, "DOWN" to 0x19, "LEFT" to 0x1A, "RIGHT" to 0x1B,
         "1" to 1, "2" to 2, "3" to 3, "4" to 4, "5" to 5, "6" to 6, "7" to 7, "8" to 8, "9" to 9, "0" to 0)
 
     private val bg = Color.rgb(19, 23, 29)
@@ -40,6 +43,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ir = getSystemService(Context.CONSUMER_IR_SERVICE) as ConsumerIrManager
+        val prefs = getSharedPreferences("ir_settings", MODE_PRIVATE)
+        protocolIndex = prefs.getInt("protocol", 0).coerceIn(0, protocols.lastIndex)
+        frequencyHz = prefs.getInt("frequency", 38000).let { if (it in listOf(36000,38000,40000)) it else 38000 }
         buildRemote()
     }
 
@@ -139,8 +145,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 8, 22, 12)
         }
-        panel.addView(text("Автоматический перебор ИК-команд", 17f, white, true))
-        panel.addView(text("Телефон передаёт тестовые сигналы. Смотри на табло. При любой реакции нажми «Нашёл». Прибор не сообщает телефону, какой сигнал сработал.", 13f, secondary))
+        panel.addView(text("Тестирование ИК-команд", 17f, white, true))
+        panel.addView(text("Телефон отправляет тестовые сигналы. Следи за табло. При заметной реакции нажми «Нашёл». Телефон не может сам определить ответ табло; найденный сигнал нужно проверить повторно.", 13f, secondary))
         scanInfo = text("Готово к запуску • 6 протоколов • 8 адресов • 32 команды", 13f, white, true)
         panel.addView(scanInfo)
         panel.addView(text("Перебор идёт последовательно, примерно один сигнал каждые 350 мс. Можно остановить в любой момент.", 12f, secondary))
@@ -148,6 +154,7 @@ class MainActivity : Activity() {
         val start = Button(this).apply { text = "НАЧАТЬ" }
         val stop = Button(this).apply { text = "СТОП"; isEnabled = false }
         val found = Button(this).apply { text = "НАШЁЛ"; isEnabled = false }
+        scanStartButton = start; scanStopButton = stop; scanFoundButton = found
         buttons.addView(start, LinearLayout.LayoutParams(0, -2, 1f))
         buttons.addView(stop, LinearLayout.LayoutParams(0, -2, 1f))
         buttons.addView(found, LinearLayout.LayoutParams(0, -2, 1f))
@@ -173,10 +180,11 @@ class MainActivity : Activity() {
             val candidate = lastCandidate
             getSharedPreferences("ir_scan", MODE_PRIVATE).edit().putString("last_candidate", candidate).apply()
             scanInfo?.text = "Кандидат сохранён: $candidate"
+            scanFoundButton?.isEnabled = false
             status.text = "Сохранён найденный кандидат: $candidate"
             start.isEnabled = true; stop.isEnabled = false
         }
-        dialog.setOnDismissListener { stopScan(); scanDialog = null; scanInfo = null }
+        dialog.setOnDismissListener { stopScan(); scanDialog = null; scanInfo = null; scanStartButton = null; scanStopButton = null; scanFoundButton = null }
         dialog.show()
     }
 
@@ -189,7 +197,8 @@ class MainActivity : Activity() {
         if (!scanRunning) return
         if (scanProtocol >= protocols.size) {
             stopScan()
-            scanInfo?.text = "Перебор завершён. Реакции не отмечены."
+            scanInfo?.text = "Перебор завершён. Реакция не подтверждена."
+            scanStartButton?.isEnabled = true; scanStopButton?.isEnabled = false; scanFoundButton?.isEnabled = false
             status.text = "Поиск завершён: проверь, заметил ли ты реакцию табло"
             return
         }
@@ -201,6 +210,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             stopScan()
             scanInfo?.text = "Ошибка передачи: ${e.message}"
+            scanStartButton?.isEnabled = true; scanStopButton?.isEnabled = false; scanFoundButton?.isEnabled = false
             status.text = "Ошибка ИК-передачи: ${e.message}"
             return
         }
@@ -245,6 +255,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Сохранить") { _,_ ->
                 protocolIndex=p.selectedItemPosition
                 frequencyHz=when(f.selectedItemPosition){1->36000;2->40000;else->38000}
+                getSharedPreferences("ir_settings", MODE_PRIVATE).edit().putInt("protocol",protocolIndex).putInt("frequency",frequencyHz).apply()
                 status.text="Настройки: ${protocols[protocolIndex]}, ${frequencyHz/1000} кГц"
             }.setNegativeButton("Отмена",null).show()
     }
