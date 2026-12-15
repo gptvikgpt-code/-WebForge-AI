@@ -23,6 +23,8 @@ class MainActivity : Activity() {
     private var scanProtocol = 0
     private var scanAddress = 0
     private var scanCommand = 0
+    private var scanFrequencyIndex = 0
+    private val scanFrequencies = intArrayOf(36000, 38000, 40000)
     private var scanDialog: AlertDialog? = null
     private var scanInfo: TextView? = null
     private var scanStartButton: Button? = null
@@ -30,7 +32,7 @@ class MainActivity : Activity() {
     private var scanFoundButton: Button? = null
     private var lastCandidate = ""
     private val scanTick = object : Runnable { override fun run() { scanNext() } }
-    private val protocols = listOf("NEC", "NEC Extended", "Samsung", "JVC", "Sony SIRC", "Philips RC5")
+    private val protocols = listOf("NEC", "NEC Extended", "Samsung", "JVC", "Sony SIRC", "Philips RC5", "NEC2", "LG", "Sony SIRC-15", "Sony SIRC-20", "Panasonic / Kaseikyo", "Samsung 48-bit", "RC6")
     private val codes = mapOf("POWER" to 0x0C, "MENU" to 0x10, "DISPLAY" to 0x1C, "RETURN" to 0x0B,
         "OK" to 0x16, "MUTE" to 0x0D, "UP" to 0x18, "DOWN" to 0x19, "LEFT" to 0x1A, "RIGHT" to 0x1B,
         "1" to 1, "2" to 2, "3" to 3, "4" to 4, "5" to 5, "6" to 6, "7" to 7, "8" to 8, "9" to 9, "0" to 0)
@@ -147,9 +149,9 @@ class MainActivity : Activity() {
         }
         panel.addView(text("Тестирование ИК-команд", 17f, white, true))
         panel.addView(text("Телефон отправляет тестовые сигналы. Следи за табло. При заметной реакции нажми «Нашёл». Телефон не может сам определить ответ табло; найденный сигнал нужно проверить повторно.", 13f, secondary))
-        scanInfo = text("Готово к запуску • 6 протоколов • 8 адресов • 32 команды", 13f, white, true)
+        scanInfo = text("Готово • 13 профилей • адреса 0–31 • команды 0–255 • 3 частоты", 13f, white, true)
         panel.addView(scanInfo)
-        panel.addView(text("Перебор идёт последовательно, примерно один сигнал каждые 350 мс. Можно остановить в любой момент.", 12f, secondary))
+        panel.addView(text("Полный перебор проверяет 13 профилей, адреса 0–31, команды 0–255 и частоты 36/38/40 кГц. Это длительный тест. Следи за табло и нажимай «Нашёл» при любой реакции.", 12f, secondary))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val start = Button(this).apply { text = "НАЧАТЬ" }
         val stop = Button(this).apply { text = "СТОП"; isEnabled = false }
@@ -164,7 +166,7 @@ class MainActivity : Activity() {
         scanDialog = dialog
         start.setOnClickListener {
             if (scanRunning) return@setOnClickListener
-            scanProtocol = 0; scanAddress = 0; scanCommand = 0
+            scanProtocol = 0; scanAddress = 0; scanCommand = 0; scanFrequencyIndex = 0
             scanRunning = true
             start.isEnabled = false; stop.isEnabled = true; found.isEnabled = true
             scanInfo?.text = "Поиск запущен…"
@@ -204,7 +206,8 @@ class MainActivity : Activity() {
         }
         try {
             sendFrame(scanProtocol, scanAddress, scanCommand)
-            lastCandidate = "${protocols[scanProtocol]} • адрес $scanAddress • команда $scanCommand"
+            frequencyHz = scanFrequencies[scanFrequencyIndex]
+            lastCandidate = "${protocols[scanProtocol]} • адрес $scanAddress • команда $scanCommand • ${frequencyHz / 1000} кГц"
             scanInfo?.text = "Передано: $lastCandidate\nПротокол ${scanProtocol + 1}/${protocols.size}"
             status.text = "Поиск: $lastCandidate"
         } catch (e: Exception) {
@@ -215,15 +218,19 @@ class MainActivity : Activity() {
             return
         }
         scanCommand++
-        if (scanCommand >= 32) {
+        if (scanCommand >= 256) {
             scanCommand = 0
             scanAddress++
-            if (scanAddress >= 8) {
+            if (scanAddress >= 32) {
                 scanAddress = 0
-                scanProtocol++
+                scanFrequencyIndex++
+                if (scanFrequencyIndex >= scanFrequencies.size) {
+                    scanFrequencyIndex = 0
+                    scanProtocol++
+                }
             }
         }
-        scanHandler.postDelayed(scanTick, 350)
+        scanHandler.postDelayed(scanTick, 100)
     }
 
     private fun sendFrame(protocol: Int, address: Int, command: Int) {
@@ -232,7 +239,14 @@ class MainActivity : Activity() {
             "NEC Extended" -> nec(address, command, true)
             "Samsung" -> nec(address, command, false, 4500, 4500)
             "JVC" -> jvc(address, command)
-            "Sony SIRC" -> sony(address, command)
+            "Sony SIRC" -> sony(address, command, 12)
+            "NEC2" -> nec(address, command, false)
+            "LG" -> lg(address, command)
+            "Sony SIRC-15" -> sony(address, command, 15)
+            "Sony SIRC-20" -> sony(address, command, 20)
+            "Panasonic / Kaseikyo" -> panasonic(address, command)
+            "Samsung 48-bit" -> samsung48(address, command)
+            "RC6" -> rc6(address, command)
             else -> rc5(address, command)
         }
         ir.transmit(frequencyHz, data)
@@ -269,7 +283,14 @@ class MainActivity : Activity() {
                 "NEC Extended" -> nec(0,command,true)
                 "Samsung" -> nec(7,command,false,4500,4500)
                 "JVC" -> jvc(0xC0,command)
-                "Sony SIRC" -> sony(1,command)
+                "Sony SIRC" -> sony(1,command,12)
+                "NEC2" -> nec(0,command,false)
+                "LG" -> lg(0,command)
+                "Sony SIRC-15" -> sony(1,command,15)
+                "Sony SIRC-20" -> sony(1,command,20)
+                "Panasonic / Kaseikyo" -> panasonic(0,command)
+                "Samsung 48-bit" -> samsung48(0,command)
+                "RC6" -> rc6(0,command)
                 else -> rc5(0,command)
             }
             ir.transmit(frequencyHz,data)
@@ -290,9 +311,38 @@ class MainActivity : Activity() {
         for(i in 0..15){out.add(525);out.add(if(((frame shr i) and 1)==1)1575 else 525)}
         out.add(525);return out.toIntArray()
     }
-    private fun sony(device:Int,cmd:Int):IntArray {
-        val frame=(cmd and 127) or ((device and 31) shl 7);val out=ArrayList<Int>();out.add(2400);out.add(600)
-        for(i in 0..11){out.add(if(((frame shr i) and 1)==1)1200 else 600);out.add(600)}
+    private fun sony(device:Int,cmd:Int,bits:Int=12):IntArray {
+        val frame=(cmd and ((1 shl minOf(bits,7))-1)) or ((device and 31) shl 7)
+        val out=ArrayList<Int>();out.add(2400);out.add(600)
+        for(i in 0 until bits){out.add(if(((frame shr i) and 1)==1)1200 else 600);out.add(600)}
+        return out.toIntArray()
+    }
+    private fun lg(address:Int,command:Int):IntArray {
+        val bytes=intArrayOf(address and 255,address.inv() and 255,command and 255,command.inv() and 255)
+        val out=ArrayList<Int>();out.add(8000);out.add(4000)
+        for(b in bytes) for(i in 0..7){out.add(560);out.add(if(((b shr i) and 1)==1)1690 else 560)}
+        out.add(560); return out.toIntArray()
+    }
+    private fun panasonic(address:Int,command:Int):IntArray {
+        val manufacturer=0x4004
+        val frame=(manufacturer.toLong() shl 32) or ((address.toLong() and 0xFFFF) shl 16) or (command.toLong() and 0xFFFF)
+        val out=ArrayList<Int>();out.add(3456);out.add(1728)
+        for(i in 0 until 48){out.add(432);out.add(if(((frame shr i) and 1L)==1L)1296 else 432)}
+        out.add(432); return out.toIntArray()
+    }
+    private fun samsung48(address:Int,command:Int):IntArray {
+        val frame=(0x0707L shl 32) or ((address.toLong() and 0xFFFF) shl 16) or (command.toLong() and 0xFFFF)
+        val out=ArrayList<Int>();out.add(4500);out.add(4500)
+        for(i in 0 until 48){out.add(560);out.add(if(((frame shr i) and 1L)==1L)1690 else 560)}
+        out.add(560); return out.toIntArray()
+    }
+    private fun rc6(address:Int,command:Int):IntArray {
+        val bits=(1L shl 20) or ((address.toLong() and 0xFF) shl 8) or (command.toLong() and 0xFF)
+        val out=ArrayList<Int>();out.add(2666);out.add(889)
+        var previous=-1
+        fun half(v:Int){if(out.isEmpty() || v!=previous) out.add(444) else out[out.lastIndex]=out.last()+444; previous=v}
+        half(1); half(0)
+        for(i in 20 downTo 0){val bit=((bits shr i) and 1L).toInt(); if(bit==1){half(1);half(0)}else{half(0);half(1)}}
         return out.toIntArray()
     }
     private fun rc5(address:Int,command:Int):IntArray {
