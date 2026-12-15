@@ -43,7 +43,7 @@ class MainActivity : Activity() {
 
     private fun key(caption:String, command:String, kind:String="normal", height:Int=54):TextView =
         TextView(this).apply {
-            text=caption; textSize=when(kind){"digit"->25f;"small"->13f;else->15f}
+            text=caption; textSize=when(kind){"digit"->24f;"small"->13f;"power"->12f;else->15f}
             setTextColor(white); gravity=Gravity.CENTER; includeFontPadding=false
             typeface=Typeface.create("sans-serif-medium",Typeface.BOLD)
             background=rounded(when(kind) {
@@ -60,13 +60,13 @@ class MainActivity : Activity() {
     private fun row(parent:LinearLayout, items:List<Triple<String,String,String>>, h:Int) {
         val line=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
         items.forEach { (caption,command,kind) ->
-            line.addView(key(caption,command,kind,h),LinearLayout.LayoutParams(0,h,1f).apply { setMargins(5,5,5,5) })
+            line.addView(key(caption,command,kind,h),LinearLayout.LayoutParams(0,h,1f).apply { setMargins(4,4,4,4) })
         }
-        parent.addView(line,LinearLayout.LayoutParams(-1,h+10))
+        parent.addView(line,LinearLayout.LayoutParams(-1,h+12))
     }
 
     private fun heading(parent:LinearLayout, value:String) {
-        parent.addView(text(value,11f,secondary,true),LinearLayout.LayoutParams(-1,30))
+        parent.addView(text(value,12f,secondary,true),LinearLayout.LayoutParams(-1,40))
     }
 
     private fun buildRemote() {
@@ -79,14 +79,14 @@ class MainActivity : Activity() {
         header.addView(text("ПУЛЬТ УПРАВЛЕНИЯ",20f,white,true))
         status=text(if(ir.hasIrEmitter()) "● ИК-передатчик телефона обнаружен" else "● ИК-передатчик не обнаружен",11f,Color.rgb(120,210,157))
         header.addView(status)
-        root.addView(header,LinearLayout.LayoutParams(-1,82).apply { bottomMargin=10 })
+        root.addView(header,LinearLayout.LayoutParams(-1,96).apply { bottomMargin=12 })
 
         val shell=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL; background=rounded(bodyColor,26f,Color.rgb(73,82,94))
-            setPadding(10,10,10,12)
+            setPadding(12,14,12,16)
         }
         heading(shell,"УПРАВЛЕНИЕ")
-        row(shell,listOf(Triple("⏻","POWER","power"),Triple("MENU","MENU","function"),Triple("DISPLAY","DISPLAY","function")),58)
+        row(shell,listOf(Triple("ПИТАНИЕ","POWER","power"),Triple("MENU","MENU","function"),Triple("DISPLAY","DISPLAY","function")),58)
         row(shell,listOf(Triple("RETURN","RETURN","small"),Triple("MUTE","MUTE","small"),Triple("ВВОД","OK","small")),48)
 
         heading(shell,"ЦИФРОВАЯ КЛАВИАТУРА")
