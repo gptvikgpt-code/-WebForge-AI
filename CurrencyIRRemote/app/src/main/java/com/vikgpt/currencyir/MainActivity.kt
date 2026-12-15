@@ -61,33 +61,31 @@ class MainActivity : Activity() {
             setPadding(6, 5, 6, 5)
         }
 
-    private fun makeKey(caption: String, code: String, kind: String = "normal"): Button =
-        Button(this).apply {
+    private fun makeKey(caption: String, code: String, kind: String = "normal"): TextView =
+        TextView(this).apply {
             text = caption
-            textSize = when (kind) { "number" -> 21f; "power" -> 13f; else -> 12f }
+            textSize = when (kind) { "number" -> 23f; "power" -> 15f; else -> 14f }
             setTextColor(if (kind == "power") Color.WHITE else textColor)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            isAllCaps = false
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             gravity = Gravity.CENTER
-            minHeight = 0
-            minimumHeight = 0
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(3, 3, 3, 3)
-            background = shape(
-                when (kind) {
-                    "power" -> Color.rgb(164, 52, 48)
-                    "number" -> Color.rgb(83, 89, 98)
-                    "nav" -> Color.rgb(62, 70, 81)
-                    "function" -> Color.rgb(54, 91, 112)
-                    else -> keyColor
-                }, if (kind == "number") 30f else 11f
-            )
-            stateListAnimator = null
+            includeFontPadding = false
+            letterSpacing = 0f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(5, 5, 5, 5)
+            background = shape(when (kind) {
+                "power" -> Color.rgb(170, 48, 44)
+                "number" -> Color.rgb(72, 81, 94)
+                "nav" -> Color.rgb(55, 67, 82)
+                "function" -> Color.rgb(39, 91, 116)
+                else -> keyColor
+            }, if (kind == "number") 34f else 13f)
+            isClickable = true
+            isFocusable = true
             setOnClickListener { sendKey(code) }
         }
 
-    private fun addRow(parent: LinearLayout, items: List<Triple<String, String, String>>, height: Int = 52) {
+    private fun addRow(parent: LinearLayout, items: List<Triple<String, String, String>>, height: Int = 58) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -198,7 +196,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(bg)
-            addView(outer)
+            addView(outer, ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT))
         }
         setContentView(scroll)
     }
